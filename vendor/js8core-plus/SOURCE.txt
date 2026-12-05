@@ -1,2 +1,2 @@
 js8core-plus from https://github.com/VA3OSO/JS8Core commit 2c6f353 (MIT licence),
-branch split-928b364: 928b364 with attempt_decode split into named steps, same decodes.
+928b364 with attempt_decode split into named steps, in js8core-plus main history.
