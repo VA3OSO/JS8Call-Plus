@@ -6,6 +6,7 @@
 #include <QThread>
 #include <array>
 #include <functional>
+#include <memory>
 #include <string>
 #include <variant>
 
@@ -82,16 +83,21 @@ using Emitter = std::function<void(Variant const &)>;
 } // namespace Event
 
 class Worker;
+struct DecoderSettings;
 
 class Decoder : public QObject {
     Q_OBJECT
 
     QSemaphore m_semaphore;
     QThread m_thread;
+    // JS8Call Plus: deep decoding, callsign hints and the station callsign,
+    // read by the Worker; declared before it so it is built first.
+    std::unique_ptr<DecoderSettings> m_settings;
     Worker *m_worker;
 
   public:
     Decoder(QObject *parent = nullptr);
+    ~Decoder() override;
 
   signals:
 
