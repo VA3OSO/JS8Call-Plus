@@ -34,7 +34,7 @@ struct DecodeParams {
   int kszI = 0;
   int nsubmodes = 0;
   // Deep decoding: also run the decoder steps that find more weak signals at
-  // a measured higher risk of wrong messages (see legacy_decoder.cpp).
+  // a measured higher risk of wrong messages (see src/decoder/legacy/common.hpp).
   bool deep = false;
 };
 

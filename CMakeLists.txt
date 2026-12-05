@@ -132,7 +132,7 @@ include_directories(${FFTW3_INCLUDE_DIRS})
 
 #------------------------------------------------------------------------------#
 # JS8Call Plus: the js8core-plus decoder (vendor/js8core-plus, MIT licence,
-# https://github.com/VA3OSO/JS8Core commit f28d30c). Built as a plain C++
+# https://github.com/VA3OSO/JS8Core commit 3adaa72). Built as a plain C++
 # library with no Qt; JS8_Mode/JS8.cpp calls its legacy_decode().
 #------------------------------------------------------------------------------#
 
@@ -141,16 +141,9 @@ find_package(Threads REQUIRED)
 set(JS8CORE_PLUS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/vendor/js8core-plus")
 
 add_library(js8core_plus STATIC
-  ${JS8CORE_PLUS_DIR}/src/placeholder.cpp
-  ${JS8CORE_PLUS_DIR}/src/engine/engine.cpp
   ${JS8CORE_PLUS_DIR}/src/decoder/legacy_decoder.cpp
   ${JS8CORE_PLUS_DIR}/src/decoder/ldpc.cpp
-  ${JS8CORE_PLUS_DIR}/src/dsp/flatten.cpp
-  ${JS8CORE_PLUS_DIR}/src/dsp/resampler.cpp
-  ${JS8CORE_PLUS_DIR}/src/tx/modulator.cpp
-  ${JS8CORE_PLUS_DIR}/src/protocol/submode.cpp
   ${JS8CORE_PLUS_DIR}/src/protocol/costas.cpp
-  ${JS8CORE_PLUS_DIR}/src/protocol/constants.cpp
   ${JS8CORE_PLUS_DIR}/src/protocol/jsc.cpp
   ${JS8CORE_PLUS_DIR}/src/protocol/jsc_map.cpp
   ${JS8CORE_PLUS_DIR}/src/protocol/varicode_bits.cpp

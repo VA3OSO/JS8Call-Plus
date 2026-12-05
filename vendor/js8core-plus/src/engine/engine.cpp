@@ -44,7 +44,6 @@ using protocol::SubmodeId;
 
 constexpr int kCaptureRate = kJs8RxSampleRate;
 constexpr int kRingFrames = kJs8NtMax * kCaptureRate;
-constexpr auto kSpectrumInterval = std::chrono::milliseconds(100);
 constexpr std::size_t kSpectrumBins = static_cast<std::size_t>(kJs8NsMax);
 constexpr std::size_t kSpectrumMaxInput = 4096;
 constexpr std::size_t kSpectrumMinInput = 64;
@@ -411,18 +410,7 @@ class Js8EngineImpl final : public Js8Engine {
   bool submit_capture(AudioInputBuffer const& buffer) override {
     // The original manual-input API accepts valid buffers before start() and
     // after stop(). Session-aware workers still suppress stale callbacks.
-    if (buffer.format.sample_type != SampleType::Int16) {
-      report_error("Unsupported sample type");
-      return false;
-    }
-    if (config_.sample_rate_hz && buffer.format.sample_rate != config_.sample_rate_hz) {
-      report_error("Unexpected sample rate");
-      return false;
-    }
-    if (buffer.format.sample_rate <= 0) {
-      report_error("Invalid RX sample rate");
-      return false;
-    }
+    if (!capture_format_ok(buffer)) return false;
 
     int const channels = buffer.format.channels;
     if (channels <= 0) return false;
@@ -436,6 +424,51 @@ class Js8EngineImpl final : public Js8Engine {
     std::vector<std::string> deferred_logs;
     std::unique_lock<std::mutex> capture_guard(capture_mutex_);
 
+    bool const integral = follow_capture_timing(buffer, frames, deferred_logs);
+
+    // Audio adapters expose raw bytes, which may not be aligned for int16_t.
+    rx_input_.resize(frames * static_cast<std::size_t>(channels));
+    std::memcpy(rx_input_.data(), buffer.data.data(),
+                rx_input_.size() * sizeof(std::int16_t));
+    auto const* samples = rx_input_.data();
+
+    log_capture_level(samples, frames, channels, deferred_logs);
+    std::size_t const produced = resample_capture(samples, frames, channels, integral);
+    if (produced > 0) store_capture(produced);
+    queue_spectra(produced);
+
+    schedule_decodes(&deferred_logs);
+    capture_guard.unlock();
+    for (auto const& message : deferred_logs) {
+      if (callbacks_.on_log) log_info(message);
+    }
+    return true;
+  }
+
+  // Sample type and rate of a captured buffer; reports the error when wrong.
+  bool capture_format_ok(AudioInputBuffer const& buffer) {
+    if (buffer.format.sample_type != SampleType::Int16) {
+      report_error("Unsupported sample type");
+      return false;
+    }
+    if (config_.sample_rate_hz && buffer.format.sample_rate != config_.sample_rate_hz) {
+      report_error("Unexpected sample rate");
+      return false;
+    }
+    if (buffer.format.sample_rate <= 0) {
+      report_error("Invalid RX sample rate");
+      return false;
+    }
+    return true;
+  }
+
+  // Follows the capture timeline: realigns the ring on the first buffer, a
+  // requested realignment, a timestamp jump or a rate change, sets up the
+  // resampler for the buffer's rate and records when the next buffer is due.
+  // True when the rate is a whole multiple of kCaptureRate. Called under
+  // capture_mutex_.
+  bool follow_capture_timing(AudioInputBuffer const& buffer, std::size_t frames,
+                             std::vector<std::string>& deferred_logs) {
     bool const stamped = buffer.captured_at != SteadyTimePoint{};
     bool const first = awaiting_first_buffer_.exchange(false);
     if (first) {
@@ -495,13 +528,12 @@ class Js8EngineImpl final : public Js8Engine {
     } else {
       expected_capture_at_.reset();
     }
+    return integral;
+  }
 
-    // Audio adapters expose raw bytes, which may not be aligned for int16_t.
-    rx_input_.resize(frames * static_cast<std::size_t>(channels));
-    std::memcpy(rx_input_.data(), buffer.data.data(),
-                rx_input_.size() * sizeof(std::int16_t));
-    auto const* samples = rx_input_.data();
-
+  // Every 100th buffer, its level for the log. Called under capture_mutex_.
+  void log_capture_level(std::int16_t const* samples, std::size_t frames, int channels,
+                         std::vector<std::string>& deferred_logs) {
     ++capture_log_counter_;
     if (frames > 0 && capture_log_counter_ % 100 == 0 && callbacks_.on_log) {
       double sum = 0.0;
@@ -516,7 +548,12 @@ class Js8EngineImpl final : public Js8Engine {
                     static_cast<long long>(total_frames_), ring_.params.kin);
       deferred_logs.emplace_back(message);
     }
+  }
 
+  // The buffer's first channel resampled to kCaptureRate into rx_float_;
+  // returns the number of samples made. Called under capture_mutex_.
+  std::size_t resample_capture(std::int16_t const* samples, std::size_t frames, int channels,
+                               bool integral) {
     for (std::size_t i = 0; i < frames; ++i) {
       rx_pending_.push_back(static_cast<float>(samples[i * channels]));
     }
@@ -539,73 +576,72 @@ class Js8EngineImpl final : public Js8Engine {
       produced = rx_float_.size();
       rx_pending_.clear();
     }
+    return produced;
+  }
 
+  // Writes the produced samples into the decode ring (queued test audio
+  // replacing them) and passes them to the capture tap. Called under
+  // capture_mutex_.
+  void store_capture(std::size_t produced) {
     bool test_audio_used = false;
-    if (produced > 0) {
-      std::size_t const size = ring_.samples.size();
-      std::size_t cursor = static_cast<std::size_t>(ring_.params.kin);
+    std::size_t const size = ring_.samples.size();
+    std::size_t cursor = static_cast<std::size_t>(ring_.params.kin);
+    for (std::size_t i = 0; i < produced; ++i) {
+      ring_.samples[(cursor + i) % size] = static_cast<std::int16_t>(
+          std::clamp(std::lround(rx_float_[i]), -32768L, 32767L));
+    }
+    {
+      // Queued test audio replaces the received samples, oldest first.
+      std::lock_guard<std::mutex> test_lock(test_audio_mutex_);
+      std::size_t const used = std::min(produced, test_audio_.size());
+      for (std::size_t i = 0; i < used; ++i) {
+        ring_.samples[(cursor + i) % size] = test_audio_[i];
+      }
+      if (used > 0) {
+        test_audio_.erase(test_audio_.begin(),
+                          test_audio_.begin() + static_cast<std::ptrdiff_t>(used));
+        test_audio_used = true;
+      }
+    }
+    if (callbacks_.on_capture || test_audio_used) {
+      capture_tap_.resize(produced);
       for (std::size_t i = 0; i < produced; ++i) {
-        ring_.samples[(cursor + i) % size] = static_cast<std::int16_t>(
-            std::clamp(std::lround(rx_float_[i]), -32768L, 32767L));
+        capture_tap_[i] = ring_.samples[(cursor + i) % size];
       }
-      {
-        // Queued test audio replaces the received samples, oldest first.
-        std::lock_guard<std::mutex> test_lock(test_audio_mutex_);
-        std::size_t const used = std::min(produced, test_audio_.size());
-        for (std::size_t i = 0; i < used; ++i) {
-          ring_.samples[(cursor + i) % size] = test_audio_[i];
-        }
-        if (used > 0) {
-          test_audio_.erase(test_audio_.begin(),
-                            test_audio_.begin() + static_cast<std::ptrdiff_t>(used));
-          test_audio_used = true;
-        }
-      }
-      if (callbacks_.on_capture || test_audio_used) {
-        capture_tap_.resize(produced);
-        for (std::size_t i = 0; i < produced; ++i) {
-          capture_tap_[i] = ring_.samples[(cursor + i) % size];
-        }
-      }
-      if (callbacks_.on_capture) {
-        CaptureTap tap;
-        tap.samples = std::span<const std::int16_t>(capture_tap_.data(), produced);
-        tap.ring_index = cursor;
-        tap.ring_size = size;
-        callbacks_.on_capture(tap);
-      }
-      ring_.params.kin = static_cast<int>((cursor + produced) % size);
-      total_frames_ += static_cast<int>(produced);
     }
+    if (callbacks_.on_capture) {
+      CaptureTap tap;
+      tap.samples = std::span<const std::int16_t>(capture_tap_.data(), produced);
+      tap.ring_index = cursor;
+      tap.ring_size = size;
+      callbacks_.on_capture(tap);
+    }
+    ring_.params.kin = static_cast<int>((cursor + produced) % size);
+    total_frames_ += static_cast<int>(produced);
+  }
 
-    // Easy JS8: the waterfall spectrum as JS8Call's dataSink makes it: one for every half Normal
-    // symbol (3096 samples at 12 kHz), each a 16384-point FFT of the 12 kHz decode ring ending at
-    // its own 3096-sample point, no window, so test audio (it goes into the ring) shows too and the
-    // levels match the PC's. The level is over that spectrum's 3096 samples. A feed longer than
-    // one step gives several spectra and the samples left over count toward the next one: the
-    // Cumulative view divides by a spectrum count that, as in JS8Call, assumes 58 per 15 s.
-    // The first audio of each session gets a spectrum straight away.
-    if (callbacks_.on_event && produced > 0) {
-      auto const generation = session_generation_.load(std::memory_order_acquire);
-      if (generation != spectrum_generation_) {
-        queue_ring_spectrum(produced, 0);
-        samples_since_spectrum_ = 0;
-        spectrum_generation_ = generation;
-      } else {
-        samples_since_spectrum_ += produced;
-        while (samples_since_spectrum_ >= kSpectrumStep) {
-          samples_since_spectrum_ -= kSpectrumStep;
-          queue_ring_spectrum(kSpectrumStep, samples_since_spectrum_);
-        }
+  // Easy JS8: the waterfall spectrum as JS8Call's dataSink makes it: one for every half Normal
+  // symbol (3096 samples at 12 kHz), each a 16384-point FFT of the 12 kHz decode ring ending at
+  // its own 3096-sample point, no window, so test audio (it goes into the ring) shows too and the
+  // levels match the PC's. The level is over that spectrum's 3096 samples. A feed longer than
+  // one step gives several spectra and the samples left over count toward the next one: the
+  // Cumulative view divides by a spectrum count that, as in JS8Call, assumes 58 per 15 s.
+  // The first audio of each session gets a spectrum straight away.
+  // Called under capture_mutex_.
+  void queue_spectra(std::size_t produced) {
+    if (!callbacks_.on_event || produced == 0) return;
+    auto const generation = session_generation_.load(std::memory_order_acquire);
+    if (generation != spectrum_generation_) {
+      queue_ring_spectrum(produced, 0);
+      samples_since_spectrum_ = 0;
+      spectrum_generation_ = generation;
+    } else {
+      samples_since_spectrum_ += produced;
+      while (samples_since_spectrum_ >= kSpectrumStep) {
+        samples_since_spectrum_ -= kSpectrumStep;
+        queue_ring_spectrum(kSpectrumStep, samples_since_spectrum_);
       }
     }
-
-    schedule_decodes(&deferred_logs);
-    capture_guard.unlock();
-    for (auto const& message : deferred_logs) {
-      if (callbacks_.on_log) log_info(message);
-    }
-    return true;
   }
 
   static bool valid_tx_frame(std::string_view frame, int bits) {

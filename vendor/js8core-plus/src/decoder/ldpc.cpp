@@ -119,6 +119,167 @@ std::string decode_message(std::array<std::int8_t, 87> const& payload) {
   return text;
 }
 
+namespace {
+
+using BitMessages = std::array<std::array<float, kMaxBitDegree>, data::kCodeLength>;
+using CheckMessages = std::array<std::array<float, kMaxCheckDegree>, data::kParityBits>;
+using Readings = std::array<float, data::kCodeLength>;
+using Codeword = std::array<std::int8_t, data::kCodeLength>;
+
+// Damping: every message, in both directions, keeps this share of its value
+// from the round before (messages start at zero). Curbs round-to-round
+// swings; 0.1 measured best on JS8's code (0.5 loses decodes).
+constexpr float kDamping = 0.1f;
+
+// Iterative demapping: the decoder's belief in each bit (the sum of its
+// check messages) weights the tones carrying that bit. A bit's own
+// belief is then removed from its reading: every tone on the bit's "1"
+// side carries it, so subtracting it once is exact.
+void demap(std::array<float, 8 * 58> const& tone_scores, BitMessages const& bit_to_check,
+           Readings& channel) {
+  for (int symbol = 0; symbol < 58; ++symbol) {
+    std::array<float, 3> belief{};
+    for (int b = 0; b < 3; ++b) {
+      for (int k = 0; k < kMaxBitDegree; ++k) {
+        belief[static_cast<std::size_t>(b)] +=
+            bit_to_check[static_cast<std::size_t>(3 * symbol + b)]
+                        [static_cast<std::size_t>(k)];
+      }
+    }
+    std::array<float, 8> weight{};
+    float top = -std::numeric_limits<float>::infinity();
+    for (int tone = 0; tone < 8; ++tone) {
+      float value = tone_scores[static_cast<std::size_t>(8 * symbol + tone)];
+      for (int b = 0; b < 3; ++b) {
+        if ((tone >> (2 - b)) & 1) value += belief[static_cast<std::size_t>(b)];
+      }
+      weight[static_cast<std::size_t>(tone)] = value;
+      top = std::max(top, value);
+    }
+    for (auto& value : weight) value = std::exp(value - top);
+    for (int b = 0; b < 3; ++b) {
+      float one = 0.0f;
+      float zero = 0.0f;
+      for (int tone = 0; tone < 8; ++tone) {
+        ((tone >> (2 - b)) & 1 ? one : zero) += weight[static_cast<std::size_t>(tone)];
+      }
+      channel[static_cast<std::size_t>(3 * symbol + b)] = std::clamp(
+          std::log((one + 1e-30f) / (zero + 1e-30f)) -
+              belief[static_cast<std::size_t>(b)],
+          -20.0f, 20.0f);
+    }
+  }
+}
+
+// Posterior log-likelihood ratio for every coded bit, and the bit it decides.
+void decide(Readings const& channel, BitMessages const& bit_to_check, Readings& posterior,
+            Codeword& codeword) {
+  using namespace data;
+  for (int bit = 0; bit < kCodeLength; ++bit) {
+    float value = channel[static_cast<std::size_t>(bit)];
+    for (int k = 0; k < kMaxBitDegree; ++k) {
+      value += bit_to_check[static_cast<std::size_t>(bit)]
+                            [static_cast<std::size_t>(k)];
+    }
+    posterior[static_cast<std::size_t>(bit)] = value;
+  }
+
+  for (int bit = 0; bit < kCodeLength; ++bit) {
+    codeword[static_cast<std::size_t>(bit)] =
+        posterior[static_cast<std::size_t>(bit)] > 0.0f ? 1 : 0;
+  }
+}
+
+// Number of parity checks the codeword fails.
+int failed_checks(Codeword const& codeword) {
+  using namespace data;
+  int failed = 0;
+  for (int check = 0; check < kParityBits; ++check) {
+    CheckNode const& node = kCheckNodes[static_cast<std::size_t>(check)];
+    int parity = 0;
+    for (int j = 0; j < node.count; ++j) {
+      parity += codeword[static_cast<std::size_t>(node.bits[j])];
+    }
+    if ((parity & 1) != 0) ++failed;
+  }
+  return failed;
+}
+
+// Coded bits whose value disagrees with the sign of the reading.
+int disagreements(Codeword const& codeword, Readings const& llr) {
+  using namespace data;
+  int errors = 0;
+  for (int bit = 0; bit < kCodeLength; ++bit) {
+    float const sign = (2 * codeword[static_cast<std::size_t>(bit)] - 1);
+    if (sign * llr[static_cast<std::size_t>(bit)] < 0.0f) ++errors;
+  }
+  return errors;
+}
+
+// Bit-to-check messages: posterior minus the incoming check message.
+void send_to_checks(Readings const& posterior, BitMessages const& bit_to_check,
+                    CheckMessages& check_to_bit) {
+  using namespace data;
+  for (int check = 0; check < kParityBits; ++check) {
+    CheckNode const& node = kCheckNodes[static_cast<std::size_t>(check)];
+    for (int j = 0; j < node.count; ++j) {
+      int const bit = node.bits[j];
+      float message = posterior[static_cast<std::size_t>(bit)];
+      for (int k = 0; k < kMaxBitDegree; ++k) {
+        if (kBitChecks[static_cast<std::size_t>(bit)]
+                     [static_cast<std::size_t>(k)] == check) {
+          message -= bit_to_check[static_cast<std::size_t>(bit)]
+                                  [static_cast<std::size_t>(k)];
+        }
+      }
+      float& sent = check_to_bit[static_cast<std::size_t>(check)]
+                                [static_cast<std::size_t>(j)];
+      sent = kDamping * sent + (1.0f - kDamping) * message;
+    }
+  }
+}
+
+// Check-to-bit messages: product of the other incoming tanh terms.
+void send_to_bits(CheckMessages const& check_to_bit, CheckMessages& check_tanh,
+                  BitMessages& bit_to_check) {
+  using namespace data;
+  for (int check = 0; check < kParityBits; ++check) {
+    CheckNode const& node = kCheckNodes[static_cast<std::size_t>(check)];
+    for (int j = 0; j < node.count; ++j) {
+      check_tanh[static_cast<std::size_t>(check)]
+                [static_cast<std::size_t>(j)] = std::tanh(
+                    -check_to_bit[static_cast<std::size_t>(check)]
+                                 [static_cast<std::size_t>(j)] /
+                    2.0f);
+    }
+  }
+
+  for (int bit = 0; bit < kCodeLength; ++bit) {
+    for (int k = 0; k < kMaxBitDegree; ++k) {
+      int const check =
+          kBitChecks[static_cast<std::size_t>(bit)]
+                    [static_cast<std::size_t>(k)];
+      CheckNode const& node = kCheckNodes[static_cast<std::size_t>(check)];
+      float product = 1.0f;
+      for (int j = 0; j < node.count; ++j) {
+        if (node.bits[j] != bit) {
+          product *= check_tanh[static_cast<std::size_t>(check)]
+                               [static_cast<std::size_t>(j)];
+        }
+      }
+      // Saturated LLRs can yield tanh == +/-1 exactly. atanh(+/-1)
+      // produces infinities which poison subsequent message passes.
+      constexpr float kTanhLimit = 1.0f - 1.0e-6f;
+      product = std::clamp(product, -kTanhLimit, kTanhLimit);
+      float& sent = bit_to_check[static_cast<std::size_t>(bit)]
+                                [static_cast<std::size_t>(k)];
+      sent = kDamping * sent + (1.0f - kDamping) * (2.0f * std::atanh(-product));
+    }
+  }
+}
+
+}  // namespace
+
 int belief_propagation(std::array<float, 174> const& llr,
                        std::array<std::int8_t, 87>& payload,
                        std::array<std::int8_t, 174>& codeword,
@@ -127,161 +288,37 @@ int belief_propagation(std::array<float, 174> const& llr,
   using namespace data;
 
   // Bit readings used this round; rebuilt from tone_scores when given.
-  std::array<float, kCodeLength> channel = llr;
+  Readings channel = llr;
 
   // Messages travelling from bits to checks, and from checks to bits.
-  std::array<std::array<float, kMaxBitDegree>, kCodeLength> bit_to_check{};
-  std::array<std::array<float, kMaxCheckDegree>, kParityBits> check_to_bit{};
-  std::array<std::array<float, kMaxCheckDegree>, kParityBits> check_tanh{};
-  std::array<float, kCodeLength> posterior{};
-  std::array<int, kParityBits> syndrome{};
+  BitMessages bit_to_check{};
+  CheckMessages check_to_bit{};
+  CheckMessages check_tanh{};
+  Readings posterior{};
 
   int stalled = 0;
   int previous_failures = 0;
 
-  // Damping: every message, in both directions, keeps this share of its value
-  // from the round before (messages start at zero). Curbs round-to-round
-  // swings; 0.1 measured best on JS8's code (0.5 loses decodes).
-  constexpr float kDamping = 0.1f;
-
   for (int iteration = 0; iteration <= max_iterations; ++iteration) {
-    // Iterative demapping: the decoder's belief in each bit (the sum of its
-    // check messages) weights the tones carrying that bit. A bit's own
-    // belief is then removed from its reading: every tone on the bit's "1"
-    // side carries it, so subtracting it once is exact.
-    if (tone_scores != nullptr && iteration > 0) {
-      for (int symbol = 0; symbol < 58; ++symbol) {
-        std::array<float, 3> belief{};
-        for (int b = 0; b < 3; ++b) {
-          for (int k = 0; k < kMaxBitDegree; ++k) {
-            belief[static_cast<std::size_t>(b)] +=
-                bit_to_check[static_cast<std::size_t>(3 * symbol + b)]
-                            [static_cast<std::size_t>(k)];
-          }
-        }
-        std::array<float, 8> weight{};
-        float top = -std::numeric_limits<float>::infinity();
-        for (int tone = 0; tone < 8; ++tone) {
-          float value = (*tone_scores)[static_cast<std::size_t>(8 * symbol + tone)];
-          for (int b = 0; b < 3; ++b) {
-            if ((tone >> (2 - b)) & 1) value += belief[static_cast<std::size_t>(b)];
-          }
-          weight[static_cast<std::size_t>(tone)] = value;
-          top = std::max(top, value);
-        }
-        for (auto& value : weight) value = std::exp(value - top);
-        for (int b = 0; b < 3; ++b) {
-          float one = 0.0f;
-          float zero = 0.0f;
-          for (int tone = 0; tone < 8; ++tone) {
-            ((tone >> (2 - b)) & 1 ? one : zero) += weight[static_cast<std::size_t>(tone)];
-          }
-          channel[static_cast<std::size_t>(3 * symbol + b)] = std::clamp(
-              std::log((one + 1e-30f) / (zero + 1e-30f)) -
-                  belief[static_cast<std::size_t>(b)],
-              -20.0f, 20.0f);
-        }
-      }
-    }
+    if (tone_scores != nullptr && iteration > 0) demap(*tone_scores, bit_to_check, channel);
+    decide(channel, bit_to_check, posterior, codeword);
 
-    // Posterior log-likelihood ratio for every coded bit.
-    for (int bit = 0; bit < kCodeLength; ++bit) {
-      float value = channel[static_cast<std::size_t>(bit)];
-      for (int k = 0; k < kMaxBitDegree; ++k) {
-        value += bit_to_check[static_cast<std::size_t>(bit)]
-                              [static_cast<std::size_t>(k)];
-      }
-      posterior[static_cast<std::size_t>(bit)] = value;
-    }
-
-    for (int bit = 0; bit < kCodeLength; ++bit) {
-      codeword[static_cast<std::size_t>(bit)] =
-          posterior[static_cast<std::size_t>(bit)] > 0.0f ? 1 : 0;
-    }
-
-    int failed_checks = 0;
-    for (int check = 0; check < kParityBits; ++check) {
-      CheckNode const& node = kCheckNodes[static_cast<std::size_t>(check)];
-      int parity = 0;
-      for (int j = 0; j < node.count; ++j) {
-        parity += codeword[static_cast<std::size_t>(node.bits[j])];
-      }
-      syndrome[static_cast<std::size_t>(check)] = parity;
-      if ((parity & 1) != 0) ++failed_checks;
-    }
-
-    if (failed_checks == 0) {
+    int const failed = failed_checks(codeword);
+    if (failed == 0) {
       std::copy(codeword.begin() + kParityBits, codeword.end(),
                 payload.begin());
-
-      int errors = 0;
-      for (int bit = 0; bit < kCodeLength; ++bit) {
-        float const sign = (2 * codeword[static_cast<std::size_t>(bit)] - 1);
-        if (sign * llr[static_cast<std::size_t>(bit)] < 0.0f) ++errors;
-      }
-      return errors;
+      return disagreements(codeword, llr);
     }
 
     if (iteration > 0) {
-      int const delta = failed_checks - previous_failures;
+      int const delta = failed - previous_failures;
       stalled = delta < 0 ? 0 : stalled + 1;
-      if (early_abort && stalled >= 5 && iteration >= 10 && failed_checks > 15) return -1;
+      if (early_abort && stalled >= 5 && iteration >= 10 && failed > 15) return -1;
     }
-    previous_failures = failed_checks;
+    previous_failures = failed;
 
-    // Bit-to-check messages: posterior minus the incoming check message.
-    for (int check = 0; check < kParityBits; ++check) {
-      CheckNode const& node = kCheckNodes[static_cast<std::size_t>(check)];
-      for (int j = 0; j < node.count; ++j) {
-        int const bit = node.bits[j];
-        float message = posterior[static_cast<std::size_t>(bit)];
-        for (int k = 0; k < kMaxBitDegree; ++k) {
-          if (kBitChecks[static_cast<std::size_t>(bit)]
-                       [static_cast<std::size_t>(k)] == check) {
-            message -= bit_to_check[static_cast<std::size_t>(bit)]
-                                    [static_cast<std::size_t>(k)];
-          }
-        }
-        float& sent = check_to_bit[static_cast<std::size_t>(check)]
-                                  [static_cast<std::size_t>(j)];
-        sent = kDamping * sent + (1.0f - kDamping) * message;
-      }
-    }
-
-    for (int check = 0; check < kParityBits; ++check) {
-      CheckNode const& node = kCheckNodes[static_cast<std::size_t>(check)];
-      for (int j = 0; j < node.count; ++j) {
-        check_tanh[static_cast<std::size_t>(check)]
-                  [static_cast<std::size_t>(j)] = std::tanh(
-                      -check_to_bit[static_cast<std::size_t>(check)]
-                                   [static_cast<std::size_t>(j)] /
-                      2.0f);
-      }
-    }
-
-    // Check-to-bit messages: product of the other incoming tanh terms.
-    for (int bit = 0; bit < kCodeLength; ++bit) {
-      for (int k = 0; k < kMaxBitDegree; ++k) {
-        int const check =
-            kBitChecks[static_cast<std::size_t>(bit)]
-                      [static_cast<std::size_t>(k)];
-        CheckNode const& node = kCheckNodes[static_cast<std::size_t>(check)];
-        float product = 1.0f;
-        for (int j = 0; j < node.count; ++j) {
-          if (node.bits[j] != bit) {
-            product *= check_tanh[static_cast<std::size_t>(check)]
-                                 [static_cast<std::size_t>(j)];
-          }
-        }
-        // Saturated LLRs can yield tanh == +/-1 exactly. atanh(+/-1)
-        // produces infinities which poison subsequent message passes.
-        constexpr float kTanhLimit = 1.0f - 1.0e-6f;
-        product = std::clamp(product, -kTanhLimit, kTanhLimit);
-        float& sent = bit_to_check[static_cast<std::size_t>(bit)]
-                                  [static_cast<std::size_t>(k)];
-        sent = kDamping * sent + (1.0f - kDamping) * (2.0f * std::atanh(-product));
-      }
-    }
+    send_to_checks(posterior, bit_to_check, check_to_bit);
+    send_to_bits(check_to_bit, check_tanh, bit_to_check);
   }
 
   return -1;
