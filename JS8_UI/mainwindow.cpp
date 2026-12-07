@@ -1279,8 +1279,9 @@ void UI_Constructor::updateCurrentBand() {
     cacheActivity(m_lastBand);
 
     // clear activity on startup if asked or on when the previous band is not
-    // empty
-    if (m_config.reset_activity() || !m_lastBand.isEmpty()) {
+    // empty; after a saved screen was put back, each band gets its own lists
+    if (m_config.reset_activity() || !m_lastBand.isEmpty() ||
+        m_screenStateLoaded) {
         clearActivity();
     }
 
@@ -1335,6 +1336,16 @@ void UI_Constructor::updateCurrentBand() {
 
     band_changed();
     restoreActivity(m_lastBand);
+
+    // the start-up clear above empties the outgoing box: put the saved text
+    // back once
+    if (!m_screenStateOutgoing.isEmpty()) {
+        if (ui->extFreeTextMsgEdit->toPlainText().isEmpty()) {
+            ui->extFreeTextMsgEdit->setPlainText(m_screenStateOutgoing);
+        }
+        m_screenStateOutgoing.clear();
+    }
+    requestScreenStateSave();
 }
 
 void UI_Constructor::displayDialFrequency() {
@@ -1482,6 +1493,7 @@ void UI_Constructor::closeEvent(QCloseEvent *e) {
     }
     m_valid = false; // suppresses subprocess errors
     m_config.transceiver_offline();
+    saveScreenState();
     writeSettings();
     m_guiTimer.stop();
     m_prefixes.reset();
@@ -2807,6 +2819,12 @@ void UI_Constructor::guiUpdate() {
             updateButtonDisplay();
             updateTextDisplay();
         }
+
+        // JS8Call Plus: keep the screen on disk, right after a decode, band
+        // switch or clear, and once per period for other changes
+        if (m_screenStateUrgent || seconds_since_epoch % period == 0) {
+            saveScreenState();
+        }
     } // end of stuff we do once per second.
 
     displayTransmit();
@@ -2999,6 +3017,7 @@ void UI_Constructor::clearBandActivity() {
 
     resetTimeDeltaAverage();
     displayBandActivity();
+    requestScreenStateSave();
 }
 
 void UI_Constructor::clearRXActivity() {
@@ -3014,6 +3033,7 @@ void UI_Constructor::clearRXActivity() {
     ui->extFreeTextMsgEdit->clear();
     ui->extFreeTextMsgEdit->setReadOnly(false);
     update_dynamic_property(ui->extFreeTextMsgEdit, "transmitting", false);
+    requestScreenStateSave();
 }
 
 void UI_Constructor::clearCallActivity() {
@@ -3023,6 +3043,7 @@ void UI_Constructor::clearCallActivity() {
 
     m_heardGraphIncoming.clear();
     m_heardGraphOutgoing.clear();
+    requestScreenStateSave();
 
     ui->tableWidgetCalls->setRowCount(0);
 

@@ -346,6 +346,7 @@ void UI_Constructor::processDecodeEvent(JS8::Event::Variant const &event) {
                     while (m_bandActivity[offset].count() > 10) {
                         m_bandActivity[offset].removeFirst();
                     }
+                    requestScreenStateSave();
                 }
 #endif
 

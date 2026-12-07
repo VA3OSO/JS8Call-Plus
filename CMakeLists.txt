@@ -355,6 +355,7 @@ target_sources(
   JS8_Mainwindow/processDecodeEvent.cpp
   JS8_Mainwindow/processHeartbeatRateLimit.cpp
   JS8_Mainwindow/processRxActivity.cpp
+  JS8_Mainwindow/screenState.cpp
   JS8_Mainwindow/UI_Constructor.cpp
   JS8_Mainwindow/confirmThenEnqueueMessage.cpp
   JS8_Mode/DecodedText.cpp

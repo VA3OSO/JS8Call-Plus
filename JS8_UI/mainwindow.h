@@ -76,6 +76,7 @@
 #include <QHostAddress>
 #include <QHostInfo>
 #include <QInputDialog>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
@@ -246,6 +247,10 @@ class UI_Constructor : public QMainWindow {
     QString lookupCallInCompoundCache(QString const &call);
     void cacheActivity(QString key);
     void restoreActivity(QString key);
+    QString screenStatePath() const;
+    void requestScreenStateSave();
+    void saveScreenState();
+    void loadScreenState();
     void clearActivity();
     void clearBandActivity();
     void clearRXActivity();
@@ -911,6 +916,14 @@ class UI_Constructor : public QMainWindow {
         m_heardGraphOutgoingBandCache; // band -> heard in
     QMap<QString, QMap<QString, QSet<QString>>>
         m_heardGraphIncomingBandCache; // band -> heard out
+
+    // Screen saved to activity-state.json while running (JS8Call Plus)
+    bool m_screenStateReady = false;  // loaded; saving allowed
+    bool m_screenStateLoaded = false; // a saved screen was put back
+    bool m_screenStateUrgent = false; // save at the next second
+    QByteArray m_screenStateLastContent;
+    QString m_screenStateOutgoing; // saved outgoing text, put back once
+    QJsonObject m_screenStateOther; // whole file, other configurations kept
 
     // Pending autoreply confirmations (network API and local UI notification)
     struct PendingConfirmation {

@@ -1432,6 +1432,9 @@ UI_Constructor::UI_Constructor(QString const &program_info,
     prepareApi();
     prepareSpotting();
 
+    // JS8Call Plus: put back the screen saved while last running
+    loadScreenState();
+
     displayActivity(true);
 
     m_txTextDirtyDebounce.setSingleShot(true);
