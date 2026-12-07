@@ -58,7 +58,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0)
 
 project(
   JS8Call
-  VERSION   1.0.4
+  VERSION   1.0.5
   LANGUAGES C CXX
 )
 
