@@ -2163,7 +2163,7 @@ void Configuration::impl::read_settings() {
         settings_->value("SecondaryHighlightWords", QStringList{})
             .toStringList();
     callsign_aging_ = settings_->value("CallsignAging", 0).toInt();
-    activity_aging_ = settings_->value("ActivityAging", 2).toInt();
+    activity_aging_ = settings_->value("ActivityAging", 0).toInt();
     eot_ = settings_->value("EOTCharacter", QString{"\u2662"}).toString();
     mfi_ = settings_->value("MFICharacter", QString{"\u2026\u2026"}).toString();
     my_info_ = settings_->value("MyInfo", QString{}).toString();
@@ -2308,7 +2308,7 @@ void Configuration::impl::read_settings() {
     autoreply_on_at_startup_ =
         settings_->value("AutoreplyOnAtStartup", true).toBool();
     autoreply_confirmation_ =
-        settings_->value("AutoreplyConfirmation", true).toBool();
+        settings_->value("AutoreplyConfirmation", false).toBool();
     heartbeat_anywhere_ = settings_->value("BeaconAnywhere", false).toBool();
     heartbeat_qso_pause_ = settings_->value("HeartbeatQSOPause", true).toBool();
     heartbeat_ack_snr_ = settings_->value("HeartbeatAckSNR", false).toBool();
@@ -2430,7 +2430,7 @@ void Configuration::impl::read_settings() {
     avoid_allcall_ = settings_->value("AvoidAllcall", false).toBool();
     spellcheck_ = settings_->value("Spellcheck", true).toBool();
     heartbeat_ = settings_->value("TxBeacon", 30).toInt();
-    watchdog_ = settings_->value("TxIdleWatchdog", 60).toInt();
+    watchdog_ = settings_->value("TxIdleWatchdog", 0).toInt();
     if (watchdog_) {
         watchdog_ = qMax(5, watchdog_);
     }
