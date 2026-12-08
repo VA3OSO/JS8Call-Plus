@@ -193,9 +193,7 @@ void Client::send(const Message &message) {
     m_socket->flush();
 
     // remove if needed
-    if (m_requests.contains(message.id())) {
-        m_requests.remove(message.id());
-    }
+    m_requests.removeOne(message.id());
 }
 
 void Client::onDisconnected() {
@@ -217,7 +215,13 @@ void Client::readyRead() {
 
         try {
             auto m = Message::fromJson(msg);
-            m_requests[m.ensureId()] = m;
+            auto const id = m.ensureId();
+            if (!m_requests.contains(id)) {
+                m_requests.append(id);
+                if (m_requests.size() > MaxWaitingRequests) {
+                    m_requests.removeFirst();
+                }
+            }
             emit m_server->message(m);
         } catch (std::exception const &e) {
             send({"API.ERROR", e.what()});

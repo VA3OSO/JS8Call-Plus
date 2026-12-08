@@ -60,6 +60,13 @@ class Client : public QObject {
     bool awaitingResponse(qint64 id) {
         return id <= 0 || m_requests.contains(id);
     }
+
+    // Most request ids kept per connection. Some requests are never
+    // answered (PING, RIG.SET_FREQ), so without a limit their ids would
+    // stay for as long as the connection lasts. Every answer is sent while
+    // the request is handled, so a request only waits behind the requests
+    // queued ahead of it.
+    static constexpr int MaxWaitingRequests = 1000;
   signals:
     // the client's socket has disconnected
     void closed(Client *client);
@@ -70,7 +77,9 @@ class Client : public QObject {
     void readyRead();
 
   private:
-    QMap<qint64, Message> m_requests;
+    // ids of requests from this client still waiting for an answer,
+    // oldest first
+    QList<qint64> m_requests;
     MessageServer *m_server;
     QTcpSocket *m_socket;
     bool m_connected;
