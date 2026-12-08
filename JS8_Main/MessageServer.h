@@ -36,6 +36,9 @@ class MessageServer : public QTcpServer {
     void setServerPort(quint16 port) { setServer(m_host, port); }
     void send(Message const &message);
 
+  private slots:
+    void removeClient(Client *client);
+
   private:
     bool m_paused;
     QString m_host;
@@ -58,6 +61,8 @@ class Client : public QObject {
         return id <= 0 || m_requests.contains(id);
     }
   signals:
+    // the client's socket has disconnected
+    void closed(Client *client);
 
   public slots:
     void setConnected(bool connected);

@@ -94,14 +94,22 @@ int MessageServer::activeConnections() {
 }
 
 void MessageServer::pruneConnections() {
-    // keep only the n most recent connections (fifo)
-    if (m_maxConnections && m_maxConnections < activeConnections()) {
-        for (int i = m_maxConnections; i < activeConnections(); i++) {
-            auto client = m_clients.first();
-            client->close();
-            m_clients.removeFirst();
-        }
+    // keep only the n most recent connections (fifo); each client is taken
+    // off the list before it is closed, so removeClient() finds nothing
+    // left to remove
+    while (m_maxConnections && m_maxConnections < activeConnections() &&
+           !m_clients.isEmpty()) {
+        auto client = m_clients.takeFirst();
+        client->close();
+        client->deleteLater();
     }
+}
+
+void MessageServer::removeClient(Client *client) {
+    // a disconnected client is taken off the list and freed; deleteLater()
+    // because this runs inside the client's own disconnected handler
+    m_clients.removeAll(client);
+    client->deleteLater();
 }
 
 void MessageServer::send(const Message &message) {
@@ -117,13 +125,14 @@ void MessageServer::incomingConnection(qintptr handle) {
     qCDebug(messageserver_js8) << "MessageServer incomingConnection" << handle;
 
     auto client = new Client(this, this);
+    connect(client, &Client::closed, this, &MessageServer::removeClient);
     client->setSocket(handle);
 
 #if JS8_MESSAGESERVER_IS_SINGLE_CLIENT
     while (!m_clients.isEmpty()) {
-        auto client = m_clients.first();
-        client->close();
-        m_clients.removeFirst();
+        auto old = m_clients.takeFirst();
+        old->close();
+        old->deleteLater();
     }
 #endif
 
@@ -132,6 +141,7 @@ void MessageServer::incomingConnection(qintptr handle) {
             << "MessageServer connections full, dropping incoming connection";
         client->send(Message("API.ERROR", "Connections Full"));
         client->close();
+        client->deleteLater();
         return;
     }
 
@@ -191,6 +201,7 @@ void Client::send(const Message &message) {
 void Client::onDisconnected() {
     qCDebug(messageserver_js8) << "MessageServer client disconnected";
     setConnected(false);
+    emit closed(this);
 }
 
 void Client::readyRead() {
