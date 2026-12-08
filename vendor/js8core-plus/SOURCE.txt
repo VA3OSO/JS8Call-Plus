@@ -1,2 +1,2 @@
-js8core-plus from https://github.com/VA3OSO/JS8Core commit 3adaa72 (MIT licence),
+js8core-plus from https://github.com/VA3OSO/JS8Core commit aaa8985 (MIT licence),
 main. Every other file in this folder is that commit's file, unchanged.

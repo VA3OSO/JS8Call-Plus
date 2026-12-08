@@ -132,7 +132,7 @@ include_directories(${FFTW3_INCLUDE_DIRS})
 
 #------------------------------------------------------------------------------#
 # JS8Call Plus: the js8core-plus decoder (vendor/js8core-plus, MIT licence,
-# https://github.com/VA3OSO/JS8Core commit 3adaa72). Built as a plain C++
+# https://github.com/VA3OSO/JS8Core commit aaa8985). Built as a plain C++
 # library with no Qt; JS8_Mode/JS8.cpp calls its legacy_decode().
 #------------------------------------------------------------------------------#
 

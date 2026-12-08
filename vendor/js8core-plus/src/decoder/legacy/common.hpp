@@ -487,6 +487,16 @@ constexpr std::size_t kHintMaxHeard = 32;
 // which they had left free.
 constexpr float kHintMaxTimeMove = 1.0f;
 
+// Guess limit (2026-12-08). The guess steps (callsign hints, answered-station
+// hints, heartbeat-reply hints, heartbeat list) run only on a spot at or below
+// kGuessMaxHz. Plain decoding still searches the whole range it is given.
+// The live test searches 0 to 2,500 Hz, so the guessing was only ever
+// measured there; JS8Call Plus searches 0 to 5,000 Hz. A JS8Call Plus 1.0.4
+// user (issue #3) saw K8DDV decoded at 951 Hz, then shown at -60 dB at
+// 3,937 Hz in the call list; 8 of the 9 stations at -60 dB in that list sat
+// at 2,783 to 4,907 Hz.
+constexpr float kGuessMaxHz = 2500.0f;
+
 // Largest number of data symbols per block for noncoherent block detection
 // (8^3 = 512 tone sequences). Blocks of 2 and 3 are read.
 constexpr int kBlockSymbols = 3;

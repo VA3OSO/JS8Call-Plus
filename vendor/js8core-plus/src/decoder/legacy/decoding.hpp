@@ -290,6 +290,7 @@ std::optional<Frame> ChannelDecoder<Mode>::decode_tone_noise(Attempt& a) {
 template <typename Mode>
 std::optional<Frame> ChannelDecoder<Mode>::decode_list(Attempt& a) {
   if (a.sync_matches < kListMinSync || list_frames_.empty()) return std::nullopt;
+  if (a.frequency > kGuessMaxHz) return std::nullopt;
   build_block_llr(a, 3, a.block_llr);
   float evidence_one = 0.0f;
   float evidence_three = 0.0f;
@@ -350,6 +351,8 @@ std::optional<Frame> ChannelDecoder<Mode>::decode_hints(Attempt& a) {
   // live periods: 2 of the 25 frames gained named a callsign heard in no
   // other live frame, and a made-up heard list gave 1 wrong frame.
   if (a.how.retry == Retry::dead_start) return std::nullopt;
+  // No guess above kGuessMaxHz.
+  if (a.frequency > kGuessMaxHz) return std::nullopt;
   Round const round = a.how.round;
   auto const& active_hints = round == Round::answered_hints ? answered_hints_
                            : round == Round::reply_hints    ? reply_hints_
