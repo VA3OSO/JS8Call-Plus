@@ -210,8 +210,9 @@ void Client::readyRead() {
         qCDebug(messageserver_js8)
             << "-> Client" << m_socket->socketDescriptor() << msg;
 
+        // skip a blank line; requests after it are still read now
         if (msg.isEmpty())
-            return;
+            continue;
 
         try {
             auto m = Message::fromJson(msg);
