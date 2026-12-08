@@ -343,7 +343,9 @@ void UI_Constructor::processDecodeEvent(JS8::Event::Variant const &event) {
 
                     m_rxActivityQueue.append(d);
                     m_bandActivity[offset].append(d);
-                    while (m_bandActivity[offset].count() > 10) {
+                    // keep the last 200 frames per offset (was 10), the most
+                    // "Frames displayed per band activity offset:" can show
+                    while (m_bandActivity[offset].count() > 200) {
                         m_bandActivity[offset].removeFirst();
                     }
                     requestScreenStateSave();

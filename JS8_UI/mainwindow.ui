@@ -747,7 +747,7 @@
          <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
         </property>
         <property name="textElideMode">
-         <enum>Qt::TextElideMode::ElideLeft</enum>
+         <enum>Qt::TextElideMode::ElideRight</enum>
         </property>
         <property name="gridStyle">
          <enum>Qt::PenStyle::DotLine</enum>
@@ -1621,6 +1621,7 @@ background-color: #22ff22;
     <addaction name="separator"/>
     <addaction name="actionShow_Band_Activity"/>
     <addaction name="actionShow_Band_Heartbeats_and_ACKs"/>
+    <addaction name="actionBand_Activity_Line_Per_Message"/>
     <addaction name="actionShow_Band_Activity_Columns"/>
     <addaction name="actionSort_Band_Activity"/>
     <addaction name="separator"/>
@@ -1907,6 +1908,14 @@ background-color: #22ff22;
    </property>
    <property name="text">
     <string>Show Band &amp;Heartbeats and ACKs</string>
+   </property>
+  </action>
+  <action name="actionBand_Activity_Line_Per_Message">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>New Band Activity line for each message</string>
    </property>
   </action>
   <action name="actionShow_Statusbar">

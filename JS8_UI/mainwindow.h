@@ -324,6 +324,7 @@ class UI_Constructor : public QMainWindow {
     void on_actionShow_Frequency_Clock_triggered(bool checked);
     void on_actionShow_Band_Activity_triggered(bool checked);
     void on_actionShow_Band_Heartbeats_and_ACKs_triggered(bool checked);
+    void on_actionBand_Activity_Line_Per_Message_triggered(bool checked);
     void on_actionShow_Call_Activity_triggered(bool checked);
     void on_actionShow_Waterfall_triggered(bool checked);
     void on_actionShow_Waterfall_Controls_triggered(bool checked);

@@ -663,6 +663,7 @@ class Configuration::impl final : public QDialog {
     QString reply_;
     int callsign_aging_;
     int activity_aging_;
+    int band_frames_shown_;
     QColor color_primary_highlight_;
     QColor next_color_primary_highlight_;
     QColor color_secondary_highlight_;
@@ -1313,6 +1314,10 @@ int Configuration::callsign_aging() const { return m_->callsign_aging_; }
 
 int Configuration::activity_aging() const { return m_->activity_aging_; }
 
+int Configuration::band_frames_shown() const {
+    return m_->band_frames_shown_;
+}
+
 void Configuration::set_dynamic_location(QString const &grid_descriptor) {
     m_->dynamic_grid_ = grid_descriptor.trimmed();
 }
@@ -1828,6 +1833,7 @@ void Configuration::impl::initialize_models() {
     ui_->grid_line_edit->setText(my_grid_.toUpper());
     ui_->callsign_aging_spin_box->setValue(callsign_aging_);
     ui_->activity_aging_spin_box->setValue(activity_aging_);
+    ui_->band_frames_spin_box->setValue(band_frames_shown_);
     ui_->groups_line_edit->setText(my_groups_.join(", "));
     ui_->auto_whitelist_line_edit->setText(auto_whitelist_.join(", "));
     ui_->auto_blacklist_line_edit->setText(auto_blacklist_.join(", "));
@@ -2164,6 +2170,9 @@ void Configuration::impl::read_settings() {
             .toStringList();
     callsign_aging_ = settings_->value("CallsignAging", 0).toInt();
     activity_aging_ = settings_->value("ActivityAging", 0).toInt();
+    // Frames displayed per band activity offset (1-200, 10 on a new install)
+    band_frames_shown_ = qBound(
+        1, settings_->value("BandActivityFramesShown", 10).toInt(), 200);
     eot_ = settings_->value("EOTCharacter", QString{"\u2662"}).toString();
     mfi_ = settings_->value("MFICharacter", QString{"\u2026\u2026"}).toString();
     my_info_ = settings_->value("MyInfo", QString{}).toString();
@@ -2632,6 +2641,7 @@ void Configuration::impl::write_settings() {
     settings_->setValue("Reply", reply_);
     settings_->setValue("CallsignAging", callsign_aging_);
     settings_->setValue("ActivityAging", activity_aging_);
+    settings_->setValue("BandActivityFramesShown", band_frames_shown_);
     settings_->setValue("colorCQ", color_cq_);
     settings_->setValue("colorPrimary", color_primary_highlight_);
     settings_->setValue("colorSecondary", color_secondary_highlight_);
@@ -3348,6 +3358,7 @@ void Configuration::impl::accept() {
     my_status_ = ui_->status_message_line_edit->text().toUpper();
     callsign_aging_ = ui_->callsign_aging_spin_box->value();
     activity_aging_ = ui_->activity_aging_spin_box->value();
+    band_frames_shown_ = ui_->band_frames_spin_box->value();
     spot_to_reporting_networks_ = ui_->psk_reporter_check_box->isChecked();
     spot_to_aprs_ = ui_->enable_aprs_spotting_check_box->isChecked();
     txDelay_ = ui_->sbTxDelay->value();

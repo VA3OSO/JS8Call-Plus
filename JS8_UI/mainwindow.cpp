@@ -365,6 +365,8 @@ void UI_Constructor::writeSettings() {
                          ui->tableWidgetRXAll->isVisible());
     m_settings->setValue("BandHBActivityVisible",
                          ui->actionShow_Band_Heartbeats_and_ACKs->isChecked());
+    m_settings->setValue("BandLinePerMessage",
+                         ui->actionBand_Activity_Line_Per_Message->isChecked());
     m_settings->setValue("TextVerticalSplitter",
                          ui->textVerticalSplitter->saveState());
     m_settings->setValue("TimeDrift", DriftingDateTime::drift());
@@ -512,6 +514,9 @@ void UI_Constructor::readSettings() {
     });
     ui->actionShow_Band_Heartbeats_and_ACKs->setChecked(
         m_settings->value("BandHBActivityVisible", true).toBool());
+    // Ticked: each message starts its own Band Activity line (as Easy JS8)
+    ui->actionBand_Activity_Line_Per_Message->setChecked(
+        m_settings->value("BandLinePerMessage", true).toBool());
     m_settings->endGroup();
 
     m_settings->beginGroup("Common");
@@ -808,6 +813,8 @@ void UI_Constructor::on_menuWindow_aboutToShow() {
 
     ui->actionShow_Band_Heartbeats_and_ACKs->setEnabled(
         ui->actionShow_Band_Activity->isChecked());
+    ui->actionBand_Activity_Line_Per_Message->setEnabled(
+        ui->actionShow_Band_Activity->isChecked());
 }
 
 void UI_Constructor::on_actionFocus_Message_Receive_Area_triggered() {
@@ -921,6 +928,10 @@ void UI_Constructor::on_actionShow_Band_Activity_triggered(bool checked) {
 }
 
 void UI_Constructor::on_actionShow_Band_Heartbeats_and_ACKs_triggered(bool) {
+    displayBandActivity();
+}
+
+void UI_Constructor::on_actionBand_Activity_Line_Per_Message_triggered(bool) {
     displayBandActivity();
 }
 

@@ -113,6 +113,7 @@ class Configuration final : public QObject {
     QSet<QString> primary_highlight_words() const;
     QSet<QString> secondary_highlight_words() const;
     int activity_aging() const;
+    int band_frames_shown() const;
     int callsign_aging() const;
     QString eot() const;
     QString mfi() const;
