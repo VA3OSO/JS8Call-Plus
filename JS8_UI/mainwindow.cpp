@@ -3234,6 +3234,19 @@ void UI_Constructor::displayTextForFreq(QString text, int freq, QDateTime date,
     int lowFreq = freq / 10 * 10;
     int highFreq = lowFreq + 10;
 
+    // issue #3: a line with no new text for 60 seconds is closed (the same
+    // 60 seconds after which a message buffer is treated as finished)
+    auto const now = DriftingDateTime::currentDateTimeUtc();
+    for (auto it = m_rxFrameBlockTimes.begin();
+         it != m_rxFrameBlockTimes.end();) {
+        if (it.value().secsTo(now) > 60) {
+            m_rxFrameBlockNumbers.remove(it.key());
+            it = m_rxFrameBlockTimes.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
     int block = -1;
 
     if (m_rxFrameBlockNumbers.contains(freq)) {
@@ -3259,12 +3272,45 @@ void UI_Constructor::displayTextForFreq(QString text, int freq, QDateTime date,
 
     // never cache tx or last lines
     if (/*isTx || */ isLast) {
-        // reset the cache so we're always progressing forward
-        m_rxFrameBlockNumbers.clear();
+        // issue #3: close only this message's line (it used to close every
+        // open line, which split any other message still coming in)
+        for (auto it = m_rxFrameBlockNumbers.begin();
+             it != m_rxFrameBlockNumbers.end();) {
+            if (it.value() == block) {
+                m_rxFrameBlockTimes.remove(it.key());
+                it = m_rxFrameBlockNumbers.erase(it);
+            } else {
+                ++it;
+            }
+        }
     } else {
         m_rxFrameBlockNumbers.insert(freq, block);
         m_rxFrameBlockNumbers.insert(lowFreq, block);
         m_rxFrameBlockNumbers.insert(highFreq, block);
+        m_rxFrameBlockTimes.insert(freq, now);
+        m_rxFrameBlockTimes.insert(lowFreq, now);
+        m_rxFrameBlockTimes.insert(highFreq, now);
+    }
+}
+
+// issue #3: `count` lines of the message window, ending at line `lastBlock`,
+// were deleted: forget open lines that were deleted and move the ones below
+// up, so later pieces still join the right line.
+void UI_Constructor::rxFrameBlocksRemoved(int lastBlock, int count) {
+    if (count <= 0) {
+        return;
+    }
+    for (auto it = m_rxFrameBlockNumbers.begin();
+         it != m_rxFrameBlockNumbers.end();) {
+        if (it.value() > lastBlock) {
+            it.value() -= count;
+            ++it;
+        } else if (it.value() > lastBlock - count) {
+            m_rxFrameBlockTimes.remove(it.key());
+            it = m_rxFrameBlockNumbers.erase(it);
+        } else {
+            ++it;
+        }
     }
 }
 
@@ -3338,7 +3384,9 @@ int UI_Constructor::writeMessageTextToUI(QDateTime date, QString text, int freq,
         c.insertBlock();
         c.insertHtml(QString("%1 - (%2) - %3")
                          .arg(date.time().toString())
-                         .arg(freq)
+                         .arg(freq >= kSecondFolder
+                                  ? QString("%1a").arg(freq - kSecondFolder)
+                                  : QString::number(freq))
                          .arg(text));
     }
 

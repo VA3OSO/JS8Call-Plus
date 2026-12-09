@@ -260,6 +260,7 @@ class UI_Constructor : public QMainWindow {
                                       bool &showIconColumn);
     void displayTextForFreq(QString text, int freq, QDateTime date, bool isTx,
                             bool isNewLine, bool isLast);
+    void rxFrameBlocksRemoved(int lastBlock, int count);
     void writeNoticeTextToUI(QDateTime date, QString text);
     int writeMessageTextToUI(QDateTime date, QString text, int freq, bool isTx,
                              int block = -1);
@@ -731,6 +732,9 @@ class UI_Constructor : public QMainWindow {
         float tdrift;
         int submode;
         QString relayPath;
+        // issue #3: message window line key when it is not the offset
+        // (a second buffer's "951a" line); 0 = use the offset
+        int displayKey = 0;
     };
 
     struct ActivityDetail {
@@ -747,13 +751,25 @@ class UI_Constructor : public QMainWindow {
         bool shouldDisplay;
         float tdrift;
         int submode;
+        // issue #3: the message buffer this frame was filed in
+        bool hasFolder;
+        int folderKey;
     };
 
     struct MessageBuffer {
         CommandDetail cmd;
         QQueue<CallDetail> compound;
         QList<ActivityDetail> msgs;
+        // issue #3: exact frequency (Hz) and DT (s) of the sending station,
+        // from its latest frame; freq < 0 = not known
+        float freq = -1.0f;
+        float dt = 0.0f;
     };
+
+    // issue #3: a second message buffer at the same spot, for a second
+    // station's directed message, is filed at kSecondFolder + offset and
+    // shown in the message window as e.g. "(951a)".
+    static constexpr int kSecondFolder = 100000;
 
     QString m_prevSelectedCallsign;
     int m_bandActivityWidth;
@@ -892,6 +908,8 @@ class UI_Constructor : public QMainWindow {
         m_rxDirectedCache;                // freq -> last directed rx
     QCache<QString, int> m_rxCallCache;   // call -> last freq seen
     QMap<int, int> m_rxFrameBlockNumbers; // freq -> block
+    // issue #3: when each open line last got text (freq -> time)
+    QMap<int, QDateTime> m_rxFrameBlockTimes;
     BandActivity m_bandActivity; // freq -> [(text, last timestamp), ...]
     QMap<int, MessageBuffer> m_messageBuffer; // freq -> (cmd, [frames, ...])
     int m_lastClosedMessageBufferOffset;

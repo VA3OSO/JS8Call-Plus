@@ -86,6 +86,11 @@ void UI_Constructor::processBufferedActivity() {
             buffer.cmd.bits |= Varicode::JS8CallLast;
             buffer.cmd.text = message;
             buffer.cmd.isBuffered = true;
+            // issue #3: a message from the second buffer at a spot is
+            // reprinted on its own ("951a") line
+            if (freq >= kSecondFolder) {
+                buffer.cmd.displayKey = freq;
+            }
             m_rxCommandQueue.append(buffer.cmd);
         } else {
             qCDebug(mainwindow_js8)

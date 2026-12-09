@@ -273,6 +273,26 @@ void UI_Constructor::processDecodeEvent(JS8::Event::Variant const &event) {
                 CommandDetail cmd = {};
                 CallDetail td = {};
 
+                // issue #3, two stations at one spot: a directed message
+                // start from a different station than the open message
+                // buffer's gets its own buffer (kSecondFolder + offset, shown
+                // as "951a") and the open buffer stays. Text-only pieces go to
+                // the buffer whose station's exact frequency and DT are
+                // closest, one piece per buffer per period.
+                float const exactFreq = e.frequency;
+                float const exactDt = e.xdt;
+                bool startsSecond = false; // directed start goes to the 2nd
+                int startKey = -1;         // buffer key for that start
+                auto findSecondFolder = [this](int submode, int offset) {
+                    int const r = JS8::Submode::rxThreshold(submode);
+                    for (int k = offset - r; k <= offset + r; ++k) {
+                        if (m_messageBuffer.contains(kSecondFolder + k)) {
+                            return kSecondFolder + k;
+                        }
+                    }
+                    return -1;
+                };
+
             // Parse General Activity
 #if 1
                 bool shouldParseGeneralActivity = true;
@@ -313,10 +333,61 @@ void UI_Constructor::processDecodeEvent(JS8::Event::Variant const &event) {
                                    ? DriftingDateTime::drift() / 1000.0
                                    : decodedtext.dt();
 
+                    // A one-piece frame (first and last, e.g. a heartbeat,
+                    // CQ or SNR reply) is a whole message: it never clears,
+                    // moves or adds to an open message buffer (issue #3: a
+                    // heartbeat near an incoming message cut it off).
+                    bool const isOnePiece =
+                        (d.bits & Varicode::JS8CallFirst) ==
+                            Varicode::JS8CallFirst &&
+                        (d.bits & Varicode::JS8CallLast) ==
+                            Varicode::JS8CallLast;
+
+                    // issue #3: a directed start with more pieces to come, from
+                    // a different station than the open buffer's, goes in a
+                    // second buffer; the open buffer stays.
+                    if (!isOnePiece &&
+                        (d.bits & Varicode::JS8CallFirst) ==
+                            Varicode::JS8CallFirst &&
+                        decodedtext.isDirectedMessage()) {
+                        auto const parts = decodedtext.directedMessage();
+                        QString const from = parts.at(0);
+                        bool const buffered =
+                            parts.length() > 2 &&
+                            Varicode::isCommandBuffered(parts.at(2)) &&
+                            (d.bits & Varicode::JS8CallLast) !=
+                                Varicode::JS8CallLast;
+                        int mainKey = -1;
+                        if (buffered && from != "<....>" &&
+                            hasExistingMessageBuffer(d.submode, d.offset, false,
+                                                     &mainKey)) {
+                            auto const &mainCmd = m_messageBuffer[mainKey].cmd;
+                            if (mainCmd.utcTimestamp.isValid() &&
+                                !mainCmd.from.isEmpty() &&
+                                mainCmd.from != "<....>" &&
+                                Radio::base_callsign(mainCmd.from) !=
+                                    Radio::base_callsign(from)) {
+                                startsSecond = true;
+                                startKey = kSecondFolder + d.offset;
+                                // a second buffer already open here (same
+                                // station restarting, or a third station)
+                                // is replaced
+                                int const secondKey =
+                                    findSecondFolder(d.submode, d.offset);
+                                if (secondKey != -1) {
+                                    m_messageBuffer.remove(secondKey);
+                                }
+                                d.hasFolder = true;
+                                d.folderKey = startKey;
+                            }
+                        }
+                    }
+
                     // if we have any "first" frame, and a buffer is already
                     // established, clear it...
                     int prevBufferOffset = -1;
-                    if (((d.bits & Varicode::JS8CallFirst) ==
+                    if (!isOnePiece && !startsSecond &&
+                        ((d.bits & Varicode::JS8CallFirst) ==
                          Varicode::JS8CallFirst) &&
                         hasExistingMessageBuffer(decodedtext.submode(),
                                                  d.offset, true,
@@ -329,16 +400,78 @@ void UI_Constructor::processDecodeEvent(JS8::Event::Variant const &event) {
 
                     // if we have a data frame, and a message buffer has been
                     // established, buffer it...
-                    if (hasExistingMessageBuffer(decodedtext.submode(),
-                                                 d.offset, true,
-                                                 &prevBufferOffset) &&
-                        !decodedtext.isCompound() &&
+                    // issue #3: with two buffers at this spot, the piece goes
+                    // to the one whose station's exact frequency and DT are
+                    // closest, unless that one already had a piece this
+                    // period and the other did not.
+                    if (!isOnePiece && !decodedtext.isCompound() &&
                         !decodedtext.isDirectedMessage()) {
-                        qCDebug(mainwindow_js8)
-                            << "buffering data" << d.dial << d.offset << d.text;
-                        d.isBuffered = true;
-                        m_messageBuffer[d.offset].msgs.append(d);
-                        // TODO: incremental display if it's "to" me.
+                        int mainKey = -1;
+                        bool const hasMain = hasExistingMessageBuffer(
+                            d.submode, d.offset, false, &mainKey);
+                        int const secondKey =
+                            findSecondFolder(d.submode, d.offset);
+                        bool toSecond = false;
+                        if (hasMain && secondKey != -1) {
+                            auto const score = [&](MessageBuffer const &b) {
+                                if (b.freq < 0.0f) {
+                                    return 1.0e9f;
+                                }
+                                return qAbs(exactFreq - b.freq) / 1.0f +
+                                       qAbs(exactDt - b.dt) / 0.1f;
+                            };
+                            auto const hadPieceThisPeriod =
+                                [&](MessageBuffer const &b) {
+                                    auto const last =
+                                        b.msgs.isEmpty()
+                                            ? b.cmd.utcTimestamp
+                                            : b.msgs.last().utcTimestamp;
+                                    return last.isValid() &&
+                                           last.secsTo(d.utcTimestamp) <
+                                               JS8::Submode::period(
+                                                   d.submode) /
+                                                   2;
+                                };
+                            auto const &mainBuf = m_messageBuffer[mainKey];
+                            auto const &secondBuf = m_messageBuffer[secondKey];
+                            toSecond = score(secondBuf) < score(mainBuf);
+                            bool const mainHad = hadPieceThisPeriod(mainBuf);
+                            bool const secondHad =
+                                hadPieceThisPeriod(secondBuf);
+                            if (toSecond && secondHad && !mainHad) {
+                                toSecond = false;
+                            } else if (!toSecond && mainHad && !secondHad) {
+                                toSecond = true;
+                            }
+                        } else if (secondKey != -1) {
+                            toSecond = true;
+                        }
+
+                        int key = -1;
+                        if (toSecond) {
+                            key = kSecondFolder + d.offset;
+                            if (key != secondKey) {
+                                m_messageBuffer[key] =
+                                    m_messageBuffer.take(secondKey);
+                            }
+                        } else if (hasMain) {
+                            hasExistingMessageBuffer(decodedtext.submode(),
+                                                     d.offset, true,
+                                                     &prevBufferOffset);
+                            key = d.offset;
+                        }
+
+                        if (key != -1) {
+                            qCDebug(mainwindow_js8) << "buffering data" << d.dial
+                                                    << key << d.text;
+                            d.isBuffered = true;
+                            d.hasFolder = true;
+                            d.folderKey = key;
+                            m_messageBuffer[key].msgs.append(d);
+                            m_messageBuffer[key].freq = exactFreq;
+                            m_messageBuffer[key].dt = exactDt;
+                            // TODO: incremental display if it's "to" me.
+                        }
                     }
 
                     m_rxActivityQueue.append(d);
@@ -440,6 +573,10 @@ void UI_Constructor::processDecodeEvent(JS8::Event::Variant const &event) {
                         hasExistingMessageBuffer(cd.submode, cd.offset, true,
                                                  nullptr);
                         m_messageBuffer[cd.offset].compound.append(cd);
+                        if (m_messageBuffer[cd.offset].freq < 0.0f) {
+                            m_messageBuffer[cd.offset].freq = exactFreq;
+                            m_messageBuffer[cd.offset].dt = exactDt;
+                        }
                     }
                 }
 #endif
@@ -496,16 +633,24 @@ void UI_Constructor::processDecodeEvent(JS8::Event::Variant const &event) {
                             logHeardGraph(cmd.from, cmd.to);
                         }
 
-                        // merge any existing buffer to this frequency
-                        hasExistingMessageBuffer(cmd.submode, cmd.offset, true,
-                                                 nullptr);
+                        // merge any existing buffer to this frequency (issue
+                        // #3: or open the second buffer at this spot)
+                        int bufferKey = cmd.offset;
+                        if (startsSecond) {
+                            bufferKey = startKey;
+                        } else {
+                            hasExistingMessageBuffer(cmd.submode, cmd.offset,
+                                                     true, nullptr);
+                        }
 
                         if (cmd.to == m_config.my_callsign()) {
                             d.shouldDisplay = true;
                         }
 
-                        m_messageBuffer[cmd.offset].cmd = cmd;
-                        m_messageBuffer[cmd.offset].msgs.clear();
+                        m_messageBuffer[bufferKey].cmd = cmd;
+                        m_messageBuffer[bufferKey].msgs.clear();
+                        m_messageBuffer[bufferKey].freq = exactFreq;
+                        m_messageBuffer[bufferKey].dt = exactDt;
                     } else {
                         m_rxCommandQueue.append(cmd);
                     }

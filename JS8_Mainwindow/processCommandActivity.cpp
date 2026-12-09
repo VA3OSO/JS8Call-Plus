@@ -230,16 +230,26 @@ void UI_Constructor::processCommandActivity() {
                 if (selectedText.contains(QString("%1:").arg(d.from))) {
                     c = ui->textEditRX->textCursor();
                     c.movePosition(QTextCursor::StartOfBlock);
+                    // issue #3: lines below the deleted one move up
+                    int const removedLine = c.blockNumber();
+                    int const linesBefore =
+                        ui->textEditRX->document()->blockCount();
                     c.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
                     c.removeSelectedText();
                     c.deletePreviousChar();
                     c.deletePreviousChar();
+                    rxFrameBlocksRemoved(
+                        removedLine,
+                        linesBefore - ui->textEditRX->document()->blockCount());
                 }
             }
 
-            // log it to the display!
-            displayTextForFreq(ad.text, ad.offset, ad.utcTimestamp, false, true,
-                               false);
+            // log it to the display! (issue #3: a second buffer's message
+            // goes back on its own "951a" line)
+            displayTextForFreq(ad.text,
+                               d.displayKey >= kSecondFolder ? d.displayKey
+                                                             : ad.offset,
+                               ad.utcTimestamp, false, true, false);
 
             /*
             // and send it to the network in case we want to interact with it

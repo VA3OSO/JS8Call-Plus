@@ -40,8 +40,26 @@ void UI_Constructor::processRxActivity() {
         bool shouldDisplay =
             abs(d.offset - freqOffset) <= JS8::Submode::rxThreshold(d.submode);
 
+        // A one-piece frame (first and last) is never part of an open
+        // message buffer (issue #3).
+        bool const isOnePiece =
+            (d.bits & Varicode::JS8CallFirst) == Varicode::JS8CallFirst &&
+            (d.bits & Varicode::JS8CallLast) == Varicode::JS8CallLast;
+
+        // issue #3: a frame filed in a message buffer uses that buffer (there
+        // may be two at one spot)
         int prevOffset = d.offset;
-        if (hasExistingMessageBuffer(d.submode, d.offset, false, &prevOffset) &&
+        bool inBuffer = false;
+        if (d.hasFolder) {
+            if (m_messageBuffer.contains(d.folderKey)) {
+                prevOffset = d.folderKey;
+                inBuffer = true;
+            }
+        } else {
+            inBuffer = hasExistingMessageBuffer(d.submode, d.offset, false,
+                                                &prevOffset);
+        }
+        if (!isOnePiece && inBuffer &&
             ((m_messageBuffer[prevOffset].cmd.to == m_config.my_callsign()) ||
              // (isAllCallIncluded(m_messageBuffer[prevOffset].cmd.to))     ||
              // // uncomment this if we want to incrementally print allcalls
@@ -123,8 +141,12 @@ void UI_Constructor::processRxActivity() {
                          .arg(m_config.eot());
         }
 
-        // log it to the display!
-        displayTextForFreq(d.text, d.offset, d.utcTimestamp, false, isFirst,
+        // log it to the display! (issue #3: a second buffer at the same spot
+        // gets its own line, shown as e.g. "(951a)")
+        int const displayKey =
+            (d.hasFolder && d.folderKey >= kSecondFolder) ? d.folderKey
+                                                           : d.offset;
+        displayTextForFreq(d.text, displayKey, d.utcTimestamp, false, isFirst,
                            isLast);
 
         // If we've received a message to be displayed, we should no longer call
