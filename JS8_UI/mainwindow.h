@@ -545,6 +545,8 @@ class UI_Constructor : public QMainWindow {
     void tableSelectionChanged(QItemSelection const &, QItemSelection const &);
     void setupJS8();
     void applyPillSettings();
+    void applyTopBarStyle();
+    void fitTopBarButtons();
 
     int freq() const { return m_freq; }
 

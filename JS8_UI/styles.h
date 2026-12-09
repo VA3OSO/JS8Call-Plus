@@ -9,6 +9,7 @@
  */
 
 #pragma once
+#include <algorithm>
 #include <QtCore/QOperatingSystemVersion>
 #include <QtCore/QString>
 #include <QtGlobal>
@@ -16,6 +17,7 @@
 #include <QHBoxLayout>
 #include <QSlider>
 #include <QLabel>
+#include <QPushButton>
 #include <QWidget>
 
 /**
@@ -382,6 +384,7 @@ class OffsetSliderWidget : public QWidget {
     int offset() const { return slider->value(); }
     void setValue(int hz) { slider->setValue(hz); }
     void setOnValueChanged(std::function<void(int)> cb) { onValueChanged = cb; }
+    void setHighContrast(bool on);
 
   private:
     QSlider *slider;
@@ -577,6 +580,7 @@ class OffsetSliderWidget : public QWidget {
     int offset() const { return slider->value(); }
     void setValue(int hz) { slider->setValue(hz); }
     void setOnValueChanged(std::function<void(int)> cb) { onValueChanged = cb; }
+    void setHighContrast(bool on);
 
   private:
     QSlider *slider;
@@ -762,6 +766,7 @@ class OffsetSliderWidget : public QWidget {
     int offset() const { return slider->value(); }
     void setValue(int hz) { slider->setValue(hz); }
     void setOnValueChanged(std::function<void(int)> cb) { onValueChanged = cb; }
+    void setHighContrast(bool on);
 
   private:
     QSlider *slider;
@@ -874,3 +879,199 @@ constexpr const char *SpotButtonStyle =
 }
 #endif
 
+/**
+ * High contrast top bar (File > Settings... > UI > High contrast).
+ * Duplicates Julian OH8STN's mockup, measured with his menu text (9 pt) as
+ * the ruler: black background, white bold frequency, callsign and clock
+ * (20 pt), white buttons with bold black 13 pt text. Only the top bar changes.
+ * Font = the font the program already uses for its buttons on each platform.
+ * On states keep their colours: RX / TX on = green, TX while transmitting =
+ * red, checked SPOT / TUNE / LOG = blue.
+ * Buttons get the mockup's width, or the width their text needs if that is
+ * more (e.g. NORMAL+MULTI+AUTO+CONF+HB+ACK), so text is never cut: fitWidth().
+ * Bold uses "font-weight:700" so resetPushButtonToggleText() leaves it alone.
+ */
+namespace HighContrast {
+
+#if defined(Q_OS_MACOS)
+constexpr int kRadius = 6;
+constexpr const char *kFont = "-apple-system";
+#elif defined(Q_OS_WIN)
+constexpr int kRadius = 4;
+constexpr const char *kFont = "\"Segoe UI\"";
+#else
+constexpr int kRadius = 0;
+constexpr const char *kFont = "\"Ubuntu\", \"Noto Sans\"";
+#endif
+
+// mockup sizes, in pixels at 100 % display scale
+constexpr int kBigTextPt = 20;     // frequency, callsign, clock
+constexpr int kButtonTextPt = 13;  // buttons, Offset:, Hz box
+constexpr int kButtonHeight = 25;
+constexpr int kRxSpotWidth = 73;
+constexpr int kTxLogWidth = 71;
+constexpr int kModeTuneWidth = 268;
+constexpr int kOffsetCaptionWidth = 73;
+constexpr int kOffsetValueWidth = 87;
+constexpr int kLabelHeight = 24;
+
+// header frame and frequency display
+inline QString logFrameStyle() {
+    return QString("QFrame#frame { background-color: #000000; }"
+                   "QLabel#currentFreq {"
+                   " color: #FFFFFF;"
+                   " background-color: #000000;"
+                   " font-family: %1;"
+                   " font-size: %2pt;"
+                   " font-weight: 700;"
+                   " min-width: 200px;"
+                   "}")
+        .arg(kFont)
+        .arg(kBigTextPt);
+}
+
+inline QString logWidgetStyle() {
+    return QStringLiteral("QFrame#logWidget { background-color: #000000; }");
+}
+
+inline QString bigLabelStyle() {
+    return QString("QLabel {"
+                   " color: #FFFFFF;"
+                   " background-color: #000000;"
+                   " font-family: %1;"
+                   " font-size: %2pt;"
+                   " font-weight: 700;"
+                   "}")
+        .arg(kFont)
+        .arg(kBigTextPt);
+}
+
+inline QString labUTCStyle() { return bigLabelStyle(); }
+inline QString labCallsignStyle() { return bigLabelStyle(); }
+
+// the two halves of one white 28 x 32 box: up on top, down below, no gap
+inline QString dialFreqUpDownButtonStyle(bool up) {
+    return QString("QPushButton {"
+                   " background-color: #FFFFFF;"
+                   " color: #000000;"
+                   " font-size: 11pt;"
+                   " border: 0px;"
+                   " %1"
+                   " min-width: 28px; max-width: 28px;"
+                   " min-height: 16px; max-height: 16px;"
+                   " padding: 0px;"
+                   "}"
+                   "QPushButton:pressed {"
+                   " background-color: #CCCCCC;"
+                   "}")
+        .arg(up ? QString("border-top-left-radius: %1px;"
+                          " border-top-right-radius: %1px;")
+                      .arg(kRadius)
+                : QString("border-bottom-left-radius: %1px;"
+                          " border-bottom-right-radius: %1px;")
+                      .arg(kRadius));
+}
+
+// checkedBg empty = checked looks the same as unchecked
+inline QString buttonStyle(const QString &checkedBg = QString(),
+                           bool transmittingRed = false) {
+    QString s = QString("QPushButton {"
+                        " background-color: #FFFFFF;"
+                        " color: #000000;"
+                        " font-family: %1;"
+                        " font-size: %2pt;"
+                        " font-weight:700;"
+                        " min-height: %3px; max-height: %3px;"
+                        " padding: 0px 8px;"
+                        " border: 0px;"
+                        " border-radius: %4px;"
+                        "}")
+                    .arg(kFont)
+                    .arg(kButtonTextPt)
+                    .arg(kButtonHeight)
+                    .arg(kRadius);
+    if (!checkedBg.isEmpty()) {
+        s += QString("QPushButton:checked {"
+                     " background-color: %1;"
+                     " color: #000000;"
+                     "}")
+                 .arg(checkedBg);
+    }
+    if (transmittingRed) {
+        s += "QPushButton[transmitting=\"true\"] {"
+             " background-color: #FF2222;"
+             " color: #000000;"
+             "}";
+    }
+    return s;
+}
+
+// Button width: the mockup width, or what the text needs if that is more.
+// Call after the button's stylesheet and text are set; 0 = back to normal.
+inline void fitWidth(QPushButton *b, int mockupWidth) {
+    b->setMinimumWidth(0);
+    if (mockupWidth > 0) {
+        b->setMinimumWidth(std::max(mockupWidth, b->sizeHint().width()));
+    }
+}
+
+// "Offset:" caption and the "850 Hz" value: white boxes, bold black text
+inline QString offsetLabelStyle(int width) {
+    return QString("QLabel {"
+                   " color: #000000;"
+                   " background-color: #FFFFFF;"
+                   " font-family: %1;"
+                   " font-size: %2pt;"
+                   " font-weight: 700;"
+                   " min-width: %3px; max-width: %3px;"
+                   " min-height: %4px; max-height: %4px;"
+                   " border-radius: %5px;"
+                   " qproperty-alignment: AlignCenter;"
+                   "}")
+        .arg(kFont)
+        .arg(kButtonTextPt)
+        .arg(width)
+        .arg(kLabelHeight)
+        .arg(kRadius);
+}
+
+// white line, plain white round knob
+inline QString offsetSliderStyle() {
+    return QStringLiteral(
+        "QSlider { background: transparent; min-height: 24px; }"
+        "QSlider::groove:horizontal {"
+        " height: 5px; background: #FFFFFF; border-radius: 2px; }"
+        "QSlider::handle:horizontal {"
+        " background: #FFFFFF; width: 18px; margin: -7px 0;"
+        " border-radius: 9px; }"
+        "QSlider::sub-page:horizontal, QSlider::add-page:horizontal {"
+        " background: #FFFFFF; border-radius: 2px; }");
+}
+
+} // namespace HighContrast
+
+// Swap the offset slider row between its normal and high contrast look.
+// The normal stylesheets are kept in a property the first time.
+inline void Styles::OffsetSliderWidget::setHighContrast(bool on) {
+    auto apply = [on](QWidget *w, const QString &hc) {
+        if (!w->property("js8NormalStyle").isValid()) {
+            w->setProperty("js8NormalStyle", w->styleSheet());
+        }
+        w->setStyleSheet(on ? hc : w->property("js8NormalStyle").toString());
+        if (!on) {
+            // put back the normal alignment of the "850 Hz" value label
+            if (auto *l = qobject_cast<QLabel *>(w)) {
+                l->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            }
+        }
+    };
+    // direct QLabel children: the "Offset:" caption and valueLabel
+    const auto labels =
+        findChildren<QLabel *>(QString(), Qt::FindDirectChildrenOnly);
+    for (auto *l : labels) {
+        apply(l, HighContrast::offsetLabelStyle(
+                     l == valueLabel ? HighContrast::kOffsetValueWidth
+                                     : HighContrast::kOffsetCaptionWidth));
+    }
+    apply(slider, HighContrast::offsetSliderStyle());
+}
