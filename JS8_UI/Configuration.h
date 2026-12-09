@@ -247,6 +247,7 @@ class Configuration final : public QObject {
     QColor color_DXCC() const;
     QColor color_NewCall() const;
     bool pills_enabled() const;
+    bool high_contrast() const;
     QColor color_pill_recipient_bg() const;
     QColor color_pill_recipient_fg() const;
     QColor color_pill_command_bg() const;

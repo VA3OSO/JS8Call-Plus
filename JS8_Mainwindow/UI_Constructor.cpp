@@ -70,19 +70,7 @@ UI_Constructor::UI_Constructor(QString const &program_info,
       m_aprsClient{new APRSISClient{"rotate.aprs2.net", 14580}},
       m_aprsInboundRelay{nullptr} {
     ui->setupUi(this);
-    ui->frame->setStyleSheet(logFrameStyle());
-    ui->logWidget->setStyleSheet(Styles::LogWidgetStyle);
-    ui->dialFreqUpButton->setStyleSheet(Styles::DialFreqUpDownButtonStyle);
-    ui->dialFreqDownButton->setStyleSheet(Styles::DialFreqUpDownButtonStyle);
-    ui->labCallsign->setStyleSheet(Styles::LabCallsignStyle);
-    ui->labUTC->setStyleSheet(Styles::LabUTCStyle);
-    ui->buttonGrid->setStyleSheet(Styles::ButtonGridStyle);
-    ui->monitorTxButton->setStyleSheet(Styles::MonitorTxButtonStyle);
-    ui->monitorButton->setStyleSheet(Styles::MonitorButtonStyle);
-    ui->logQSOButton->setStyleSheet(Styles::LogQSOButtonStyle);
-    ui->tuneButton->setStyleSheet(Styles::TuneButtonStyle);
-    ui->modeButton->setStyleSheet(Styles::ModeButtonStyle);
-    ui->spotButton->setStyleSheet(Styles::SpotButtonStyle);
+    applyTopBarStyle(); // normal or high contrast top bar
 
     createStatusBar();
     add_child_to_event_filter(this);
@@ -416,6 +404,7 @@ UI_Constructor::UI_Constructor(QString const &program_info,
 
         // update pill enabled state, colors, and rehighlight compose box
         applyPillSettings();
+        applyTopBarStyle();
         ui->extFreeTextMsgEdit->highlight();
 
         // rehighlight
@@ -470,6 +459,7 @@ UI_Constructor::UI_Constructor(QString const &program_info,
     freqOffsetWidget->setOnValueChanged([this](int val) {
         changeFreq(val);
     });
+    freqOffsetWidget->setHighContrast(m_config.high_contrast());
 
     // Hook up callsign label click to open preferences
 

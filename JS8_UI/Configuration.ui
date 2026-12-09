@@ -3343,6 +3343,16 @@ Click, SHIFT+Click and, CRTL+Click to select items</string>
             </property>
            </widget>
           </item>
+          <item row="2" column="0">
+           <widget class="QCheckBox" name="high_contrast_check_box">
+            <property name="toolTip">
+             <string>Show the top bar (frequency, callsign, clock and buttons) in white and black</string>
+            </property>
+            <property name="text">
+             <string>High contrast</string>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
        </item>

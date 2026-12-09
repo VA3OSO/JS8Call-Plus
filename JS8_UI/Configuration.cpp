@@ -695,6 +695,7 @@ class Configuration::impl final : public QDialog {
     QColor color_NewCall_;
     QColor next_color_NewCall_;
     bool pills_enabled_;
+    bool high_contrast_;
     QColor color_pill_recipient_bg_;
     QColor next_color_pill_recipient_bg_;
     QColor color_pill_recipient_fg_;
@@ -891,6 +892,7 @@ QColor Configuration::color_compose_foreground() const {
 QColor Configuration::color_DXCC() const { return m_->color_DXCC_; }
 QColor Configuration::color_NewCall() const { return m_->color_NewCall_; }
 bool Configuration::pills_enabled() const { return m_->pills_enabled_; }
+bool Configuration::high_contrast() const { return m_->high_contrast_; }
 QColor Configuration::color_pill_recipient_bg() const { return m_->color_pill_recipient_bg_; }
 QColor Configuration::color_pill_recipient_fg() const { return m_->color_pill_recipient_fg_; }
 QColor Configuration::color_pill_command_bg() const { return m_->color_pill_command_bg_; }
@@ -1899,6 +1901,7 @@ void Configuration::impl::initialize_models() {
             .arg(color_compose_background_.name())
             .arg(color_compose_foreground_.name()));
     ui_->pills_enabled_check_box->setChecked(pills_enabled_);
+    ui_->high_contrast_check_box->setChecked(high_contrast_);
     updatePillPreview(ui_->pillRecipientLabel, next_color_pill_recipient_bg_,
                       next_color_pill_recipient_fg_);
     updatePillPreview(ui_->pillCommandLabel, next_color_pill_command_bg_,
@@ -2215,6 +2218,7 @@ void Configuration::impl::read_settings() {
         settings_->value("colorTableForeground", "#000000").toString();
 
     pills_enabled_ = settings_->value("PillsEnabled", true).toBool();
+    high_contrast_ = settings_->value("HighContrast", false).toBool();
 
     next_color_pill_recipient_bg_ = color_pill_recipient_bg_ =
         settings_->value("colorPillRecipientBg", "#2980b9").toString();
@@ -2659,6 +2663,7 @@ void Configuration::impl::write_settings() {
     settings_->setValue("colorTableForeground", color_table_foreground_);
 
     settings_->setValue("PillsEnabled", pills_enabled_);
+    settings_->setValue("HighContrast", high_contrast_);
     settings_->setValue("colorPillRecipientBg", color_pill_recipient_bg_);
     settings_->setValue("colorPillRecipientFg", color_pill_recipient_fg_);
     settings_->setValue("colorPillCommandBg", color_pill_command_bg_);
@@ -3239,6 +3244,7 @@ void Configuration::impl::accept() {
     color_table_highlight_ = next_color_table_highlight_;
     color_table_foreground_ = next_color_table_foreground_;
     pills_enabled_ = ui_->pills_enabled_check_box->isChecked();
+    high_contrast_ = ui_->high_contrast_check_box->isChecked();
     color_pill_recipient_bg_ = next_color_pill_recipient_bg_;
     color_pill_recipient_fg_ = next_color_pill_recipient_fg_;
     color_pill_command_bg_ = next_color_pill_command_bg_;

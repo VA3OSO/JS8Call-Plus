@@ -458,6 +458,69 @@ void UI_Constructor::applyPillSettings() {
     }
 }
 
+// Top bar look: normal, or high contrast when File > Settings... > UI >
+// High contrast is ticked. Only the top bar changes.
+void UI_Constructor::applyTopBarStyle() {
+    if (m_config.high_contrast()) {
+        ui->frame->setStyleSheet(HighContrast::logFrameStyle());
+        ui->logWidget->setStyleSheet(HighContrast::logWidgetStyle());
+        ui->dialFreqUpButton->setStyleSheet(
+            HighContrast::dialFreqUpDownButtonStyle(true));
+        ui->dialFreqDownButton->setStyleSheet(
+            HighContrast::dialFreqUpDownButtonStyle(false));
+        ui->labCallsign->setStyleSheet(HighContrast::labCallsignStyle());
+        ui->labUTC->setStyleSheet(HighContrast::labUTCStyle());
+        ui->buttonGrid->setStyleSheet(HighContrast::buttonStyle("#6699ff"));
+        ui->monitorButton->setStyleSheet(HighContrast::buttonStyle("#22FF22"));
+        ui->spotButton->setStyleSheet(HighContrast::buttonStyle("#6699ff"));
+        ui->monitorTxButton->setStyleSheet(
+            HighContrast::buttonStyle("#22FF22", true));
+        ui->logQSOButton->setStyleSheet(HighContrast::buttonStyle("#6699ff"));
+        ui->modeButton->setStyleSheet(HighContrast::buttonStyle());
+        ui->tuneButton->setStyleSheet(HighContrast::buttonStyle("#6699ff"));
+    } else {
+        ui->frame->setStyleSheet(logFrameStyle());
+        ui->logWidget->setStyleSheet(Styles::LogWidgetStyle);
+        ui->dialFreqUpButton->setStyleSheet(Styles::DialFreqUpDownButtonStyle);
+        ui->dialFreqDownButton->setStyleSheet(
+            Styles::DialFreqUpDownButtonStyle);
+        ui->labCallsign->setStyleSheet(Styles::LabCallsignStyle);
+        ui->labUTC->setStyleSheet(Styles::LabUTCStyle);
+        ui->buttonGrid->setStyleSheet(Styles::ButtonGridStyle);
+        ui->monitorTxButton->setStyleSheet(Styles::MonitorTxButtonStyle);
+        ui->monitorButton->setStyleSheet(Styles::MonitorButtonStyle);
+        ui->logQSOButton->setStyleSheet(Styles::LogQSOButtonStyle);
+        ui->tuneButton->setStyleSheet(Styles::TuneButtonStyle);
+        ui->modeButton->setStyleSheet(Styles::ModeButtonStyle);
+        ui->spotButton->setStyleSheet(Styles::SpotButtonStyle);
+        // put back bold text on buttons that are already on
+        resetPushButtonToggleText(ui->monitorButton);
+        resetPushButtonToggleText(ui->monitorTxButton);
+        resetPushButtonToggleText(ui->tuneButton);
+        resetPushButtonToggleText(ui->spotButton);
+    }
+    fitTopBarButtons();
+    if (freqOffsetWidget) {
+        freqOffsetWidget->setHighContrast(m_config.high_contrast());
+    }
+}
+
+// High contrast: buttons get the mockup width, or more if the text needs it.
+// Normal: no minimum width, as before.
+void UI_Constructor::fitTopBarButtons() {
+    const bool hc = m_config.high_contrast();
+    HighContrast::fitWidth(ui->monitorButton,
+                           hc ? HighContrast::kRxSpotWidth : 0);
+    HighContrast::fitWidth(ui->spotButton, hc ? HighContrast::kRxSpotWidth : 0);
+    HighContrast::fitWidth(ui->monitorTxButton,
+                           hc ? HighContrast::kTxLogWidth : 0);
+    HighContrast::fitWidth(ui->logQSOButton, hc ? HighContrast::kTxLogWidth : 0);
+    HighContrast::fitWidth(ui->modeButton,
+                           hc ? HighContrast::kModeTuneWidth : 0);
+    HighContrast::fitWidth(ui->tuneButton,
+                           hc ? HighContrast::kModeTuneWidth : 0);
+}
+
 //---------------------------------------------------------- readSettings()
 void UI_Constructor::readSettings() {
     m_settings->beginGroup("UI_Constructor");
@@ -5680,6 +5743,7 @@ void UI_Constructor::updateModeButtonText() {
     }
 
     ui->modeButton->setText(modeText);
+    fitTopBarButtons(); // high contrast: mode button wide enough for the text
     {
         QString modeLabelText;
         switch (m_nSubMode) {
