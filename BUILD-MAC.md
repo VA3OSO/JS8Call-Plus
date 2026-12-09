@@ -11,8 +11,8 @@ which the workflow does not.
 
 Use the section for your Mac:
 
-- Apple silicon (M1 and later): gives `JS8Call-Plus-1.0.7-AppleSilicon.dmg`
-- Intel: gives `JS8Call-Plus-1.0.7-Intel.dmg`
+- Apple silicon (M1 and later): gives `JS8Call-Plus-1.0.8-AppleSilicon.dmg`
+- Intel: gives `JS8Call-Plus-1.0.8-Intel.dmg`
 
 ## What the Mac needs
 
@@ -75,7 +75,7 @@ ls "$app/Contents/Frameworks" | grep -i -E "avcodec|avformat|Qt" | head -20
 4. Make the .dmg:
 
 ```sh
-hdiutil create -volname "JS8Call Plus" -srcfolder "build/Release/JS8Call-Plus.app" -format UDZO "JS8Call-Plus-1.0.7-AppleSilicon.dmg"
+hdiutil create -volname "JS8Call Plus" -srcfolder "build/Release/JS8Call-Plus.app" -format UDZO "JS8Call-Plus-1.0.8-AppleSilicon.dmg"
 ```
 
 ## Intel
@@ -130,7 +130,7 @@ ls "$app/Contents/PlugIns/multimedia"
 6. Make the .dmg:
 
 ```sh
-hdiutil create -volname "JS8Call Plus" -srcfolder "build/Release/JS8Call-Plus.app" -format UDZO "JS8Call-Plus-1.0.7-Intel.dmg"
+hdiutil create -volname "JS8Call Plus" -srcfolder "build/Release/JS8Call-Plus.app" -format UDZO "JS8Call-Plus-1.0.8-Intel.dmg"
 ```
 
 ## The finished file

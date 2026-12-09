@@ -497,6 +497,22 @@ constexpr float kHintMaxTimeMove = 1.0f;
 // at 2,783 to 4,907 Hz.
 constexpr float kGuessMaxHz = 2500.0f;
 
+// Speed rule (2026-12-09). A station's callsign is guessed as the sender of a
+// frame (heard-station hints, stroked-callsign hints, heartbeat-reply hints,
+// heartbeat list) only at a speed that station was heard at in the hint
+// window (DecodeState::hint_heard_speeds and the like; bit 1 << the speed's
+// events mode). The answered-station hint and the own-callsign hint guess no
+// sender and are not limited. A heard station left out by this rule keeps its
+// hint time check. Live test, 21:26 UTC 3 Dec to 19:34 UTC 9 Dec (33,765
+// frames): of 22,717 frames from a station heard in the hour before, 79
+// (0.35%) came at a speed it had not been heard at; of the 12 guessed frames
+// at -60 dB that no other decoder got, 10 were heartbeats at Fast or Turbo
+// from stations heard only at Normal.
+inline bool heard_at_speed(std::vector<std::uint32_t> const& speeds, std::size_t index,
+                           int event_mode) {
+  return index >= speeds.size() || (speeds[index] & (1u << event_mode)) != 0;
+}
+
 // Largest number of data symbols per block for noncoherent block detection
 // (8^3 = 512 tone sequences). Blocks of 2 and 3 are read.
 constexpr int kBlockSymbols = 3;

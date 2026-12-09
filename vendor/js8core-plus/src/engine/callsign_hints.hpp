@@ -6,6 +6,7 @@
 // the heartbeat frames heard in the last hour (heartbeat matching).
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -80,12 +81,14 @@ class CallsignHints {
       if (fields.empty() || fields.front().empty()) return;
       // A heartbeat (type 0 without the CQ flag, bit 15 of its number) is
       // kept whole for heartbeat matching.
-      if (type == 0 && (number & (1u << 15)) == 0) note_heartbeat(decoded.data.substr(0, 12), now);
+      if (type == 0 && (number & (1u << 15)) == 0) {
+        note_heartbeat(decoded.data.substr(0, 12), now, decoded.mode);
+      }
       if (protocol::varicode::is_compound_callsign(fields.front())) {
         // A stroked callsign other than "/P" (such as N3VDY/QRP or
         // VK4/KD6XU) is sent as 50-bit text in a heartbeat or CQ frame
         // (type 0) or an identity frame (type 1). Kept as those exact bits.
-        if (flag <= 1) note_text((value >> 11) & kText50Mask, now, decoded.xdt, drift_ms);
+        if (flag <= 1) note_text((value >> 11) & kText50Mask, now, decoded.xdt, drift_ms, decoded.mode);
         return;
       }
       packed = protocol::varicode::pack_callsign(fields.front(), &portable);
@@ -93,8 +96,12 @@ class CallsignHints {
     if (!valid_call(packed)) return;
 
     Heard entry{packed | (portable ? kHintPortable : 0u), now,
-                decoded.xdt - static_cast<float>(drift_ms) / 1000.0f};
+                decoded.xdt - static_cast<float>(drift_ms) / 1000.0f, {}};
     std::lock_guard<std::mutex> lock(mutex_);
+    for (Heard const& old : heard_) {
+      if ((old.call & 0x0FFFFFFFu) == packed) entry.speeds = old.speeds;
+    }
+    entry.speeds.heard(decoded.mode, now);
     std::erase_if(heard_, [&](Heard const& old) {
       return (old.call & 0x0FFFFFFFu) == packed;
     });
@@ -115,45 +122,84 @@ class CallsignHints {
     task.hint_own_call = own_;
     task.hint_heard_calls.clear();
     task.hint_heard_dt.clear();
+    task.hint_heard_speeds.clear();
     for (auto const& entry : heard_) {
       if (task.hint_heard_calls.size() == kMaxHeard) break;
       task.hint_heard_calls.push_back(entry.call);
       task.hint_heard_dt.push_back(std::isfinite(entry.dt) ? entry.dt + drift
                                        : std::numeric_limits<float>::quiet_NaN());
+      task.hint_heard_speeds.push_back(entry.speeds.since(cutoff));
     }
     while (!heard_texts_.empty() && heard_texts_.back().when < cutoff) heard_texts_.pop_back();
     task.hint_heard_texts.clear();
     task.hint_heard_text_dt.clear();
+    task.hint_heard_text_speeds.clear();
     for (auto const& entry : heard_texts_) {
       if (task.hint_heard_texts.size() == kMaxHeard) break;
       task.hint_heard_texts.push_back(entry.text);
       task.hint_heard_text_dt.push_back(std::isfinite(entry.dt) ? entry.dt + drift
                                             : std::numeric_limits<float>::quiet_NaN());
+      task.hint_heard_text_speeds.push_back(entry.speeds.since(cutoff));
     }
     auto const heartbeat_cutoff = now - std::chrono::hours(kHeartbeatHours);
     while (!heartbeats_.empty() && heartbeats_.back().when < heartbeat_cutoff) heartbeats_.pop_back();
     task.hint_heard_heartbeats.clear();
+    task.hint_heard_heartbeat_speeds.clear();
     for (auto const& entry : heartbeats_) {
       if (task.hint_heard_heartbeats.size() == kMaxHeartbeats) break;
       task.hint_heard_heartbeats.push_back(entry.frame);
+      task.hint_heard_heartbeat_speeds.push_back(entry.speeds.since(heartbeat_cutoff));
     }
   }
 
   static constexpr std::uint64_t kText50Mask = (std::uint64_t{1} << 50) - 1;
 
  private:
-  void note_text(std::uint64_t text, Clock::time_point now, float xdt, std::int64_t drift_ms) {
+  // Speed rule: when an entry was last heard at each speed (events mode 0
+  // Normal, 1 Fast, 2 Turbo, 4 Slow, 8 mode I). since() gives the speeds heard
+  // at or after a time as DecodeState::hint_heard_speeds bits (1 << mode).
+  struct Speeds {
+    static constexpr int kModes = 9;
+    std::array<Clock::time_point, kModes> last{};
+    std::uint32_t known = 0;  // bit 1 << mode: last[mode] is set
+    void heard(int mode, Clock::time_point now) {
+      if (mode < 0 || mode >= kModes) return;
+      last[static_cast<std::size_t>(mode)] = now;
+      known |= 1u << mode;
+    }
+    std::uint32_t since(Clock::time_point cutoff) const {
+      std::uint32_t bits = 0;
+      for (int mode = 0; mode < kModes; ++mode) {
+        if ((known & (1u << mode)) != 0 && last[static_cast<std::size_t>(mode)] >= cutoff) {
+          bits |= 1u << mode;
+        }
+      }
+      return bits;
+    }
+  };
+
+  void note_text(std::uint64_t text, Clock::time_point now, float xdt, std::int64_t drift_ms,
+                 int mode) {
     if (text == 0) return;
-    HeardText entry{text, now, xdt - static_cast<float>(drift_ms) / 1000.0f};
+    HeardText entry{text, now, xdt - static_cast<float>(drift_ms) / 1000.0f, {}};
     std::lock_guard<std::mutex> lock(mutex_);
+    for (HeardText const& old : heard_texts_) {
+      if (old.text == text) entry.speeds = old.speeds;
+    }
+    entry.speeds.heard(mode, now);
     std::erase_if(heard_texts_, [&](HeardText const& old) { return old.text == text; });
     heard_texts_.push_front(entry);
   }
 
-  void note_heartbeat(std::string frame, Clock::time_point now) {
+  void note_heartbeat(std::string frame, Clock::time_point now, int mode) {
     std::lock_guard<std::mutex> lock(mutex_);
-    std::erase_if(heartbeats_, [&](HeardFrame const& old) { return old.frame == frame; });
-    heartbeats_.push_front(HeardFrame{std::move(frame), now});
+    HeardFrame entry{std::move(frame), now, {}};
+    for (HeardFrame const& old : heartbeats_) {
+      if (old.frame == entry.frame) entry.speeds = old.speeds;
+    }
+    entry.speeds.heard(mode, now);
+    std::erase_if(heartbeats_, [&](HeardFrame const& old) { return old.frame == entry.frame; });
+    heartbeats_.push_front(std::move(entry));
     if (heartbeats_.size() > 4 * kMaxHeartbeats) heartbeats_.pop_back();
   }
 
@@ -161,15 +207,18 @@ class CallsignHints {
     std::uint32_t call;    // packed callsign, kHintPortable for "/P"
     Clock::time_point when;
     float dt;              // time offset less the clock correction, seconds
+    Speeds speeds;
   };
   struct HeardText {
     std::uint64_t text;    // 50-bit text callsign as received
     Clock::time_point when;
     float dt;              // time offset less the clock correction, seconds
+    Speeds speeds;
   };
   struct HeardFrame {
     std::string frame;     // 12-character heartbeat frame as received
     Clock::time_point when;
+    Speeds speeds;
   };
   std::mutex mutex_;
   std::uint32_t own_ = 0;

@@ -58,7 +58,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0)
 
 project(
   JS8Call
-  VERSION   1.0.7
+  VERSION   1.0.8
   LANGUAGES C CXX
 )
 
@@ -132,7 +132,7 @@ include_directories(${FFTW3_INCLUDE_DIRS})
 
 #------------------------------------------------------------------------------#
 # JS8Call Plus: the js8core-plus decoder (vendor/js8core-plus, MIT licence,
-# https://github.com/VA3OSO/JS8Core commit aaa8985). Built as a plain C++
+# https://github.com/VA3OSO/JS8Core commit 5f7d09f). Built as a plain C++
 # library with no Qt; JS8_Mode/JS8.cpp calls its legacy_decode().
 #------------------------------------------------------------------------------#
 

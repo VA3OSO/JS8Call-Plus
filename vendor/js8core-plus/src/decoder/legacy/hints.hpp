@@ -17,22 +17,24 @@ void ChannelDecoder<Mode>::build_hints(dec_data const& data) {
   // Callsigns keep their "/P" flag (kHintPortable) here.
   std::uint32_t const own = data.hint_own_call & (0x0FFFFFFFu | kHintPortable);
 
+  // Heard stations, own call and repeats left out. Only those heard at this
+  // speed are guessed (speed rule, heard_at_speed); every one keeps its time
+  // for the hint time check.
   auto& heard = heard_calls_;
   heard.clear();
+  std::vector<std::uint32_t> seen;
   for (std::size_t index = 0; index < data.hint_heard_calls.size(); ++index) {
     std::uint32_t const call = data.hint_heard_calls[index] & (0x0FFFFFFFu | kHintPortable);
     std::uint32_t const base = call & 0x0FFFFFFFu;
     if (base == 0 || base == (own & 0x0FFFFFFFu)) continue;
-    if (std::find_if(heard.begin(), heard.end(), [&](std::uint32_t earlier) {
-          return (earlier & 0x0FFFFFFFu) == base;
-        }) != heard.end()) {
-      continue;
-    }
-    heard.push_back(call);
+    if (std::find(seen.begin(), seen.end(), base) != seen.end()) continue;
+    seen.push_back(base);
+    bool const guessed = heard_at_speed(data.hint_heard_speeds, index, Mode::event_mode);
+    if (guessed && heard.size() == kHintMaxHeard) continue;
+    if (guessed) heard.push_back(call);
     if (index < data.hint_heard_dt.size() && std::isfinite(data.hint_heard_dt[index])) {
       heard_times_.emplace_back(base, data.hint_heard_dt[index]);
     }
-    if (heard.size() == kHintMaxHeard) break;
   }
 
   // Most specific first: heard station to me, anyone to me, heard station to
@@ -47,16 +49,21 @@ void ChannelDecoder<Mode>::build_hints(dec_data const& data) {
   // opens each transmission with its callsign as 50-bit text: a heartbeat or
   // CQ frame (type 0) or an identity frame (type 1). The hint fixes type bits
   // 0 and 1 (bit 2 free: either kind), the text exactly as heard (payload
-  // 3-52), data flag clear (72) and first-frame flag set (74).
+  // 3-52), data flag clear (72) and first-frame flag set (74). Only those heard
+  // at this speed are guessed; every one keeps its time.
   heard_text_times_.clear();
   std::vector<std::uint64_t> texts;
+  std::size_t text_hints = 0;
   for (std::size_t index = 0; index < data.hint_heard_texts.size(); ++index) {
     std::uint64_t const text = data.hint_heard_texts[index] & ((std::uint64_t{1} << 50) - 1);
     if (text == 0 || std::find(texts.begin(), texts.end(), text) != texts.end()) continue;
     texts.push_back(text);
+    bool const guessed = heard_at_speed(data.hint_heard_text_speeds, index, Mode::event_mode);
+    if (guessed && text_hints == kHintMaxHeard) continue;
     if (index < data.hint_heard_text_dt.size() && std::isfinite(data.hint_heard_text_dt[index])) {
       heard_text_times_.emplace_back(text, data.hint_heard_text_dt[index]);
     }
+    if (!guessed) continue;
     std::array<std::int8_t, kPayloadBits> hint;
     hint.fill(-1);
     hint[0] = 0;
@@ -65,7 +72,7 @@ void ChannelDecoder<Mode>::build_hints(dec_data const& data) {
     hint[72] = 0;
     hint[74] = 1;
     hints_.push_back(hint);
-    if (texts.size() == kHintMaxHeard) break;
+    ++text_hints;
   }
 }
 
@@ -81,15 +88,18 @@ void ChannelDecoder<Mode>::build_reply_hints() {
   }
 }
 
-// Heartbeat matching for the list round: each heartbeat heard (at most
-// kListMaxHeartbeats), as a one-frame message.
+// Heartbeat matching for the list round: each heartbeat heard at this speed
+// (speed rule, heard_at_speed; at most kListMaxHeartbeats), as a one-frame
+// message.
 template <typename Mode>
 void ChannelDecoder<Mode>::build_list_frames(dec_data const& data) {
   list_frames_.clear();
   std::size_t heartbeats = 0;
-  for (std::string const& text : data.hint_heard_heartbeats) {
+  for (std::size_t index = 0; index < data.hint_heard_heartbeats.size(); ++index) {
+    std::string const& text = data.hint_heard_heartbeats[index];
     if (heartbeats == kListMaxHeartbeats) break;
     if (text.size() != 12) continue;
+    if (!heard_at_speed(data.hint_heard_heartbeat_speeds, index, Mode::event_mode)) continue;
     ++heartbeats;
     std::array<int, kChannelSymbols> tones{};
     legacy_encode(3, kCostas, text.c_str(), tones.data());

@@ -69,6 +69,14 @@ struct DecodeState {
   // against each as a whole frame (whole-message matching). Empty turns
   // heartbeat matching off.
   std::vector<std::string> hint_heard_heartbeats;
+  // Speed rule: the speeds each hint_heard_calls, hint_heard_texts and
+  // hint_heard_heartbeats entry was heard at, as bit 1 << the speed's events
+  // mode (0 Normal, 1 Fast, 2 Turbo, 4 Slow, 8 mode I). A station is guessed
+  // as a sender only at a speed it was heard at. An entry with no speeds
+  // listed (list shorter than its entries) may be guessed at every speed.
+  std::vector<std::uint32_t> hint_heard_speeds;
+  std::vector<std::uint32_t> hint_heard_text_speeds;
+  std::vector<std::uint32_t> hint_heard_heartbeat_speeds;
 };
 
 constexpr std::uint32_t kHintPortable = 1u << 28;
